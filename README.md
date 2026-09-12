@@ -20,8 +20,10 @@ The app looks for `squads-cli` in this order:
 3. `~/.local/bin/squads-cli`
 
 `build.sh` embeds whatever `$SQUADS_CLI_BIN` points at, falling back to
-`~/.local/bin/squads-cli`. It refuses to embed a build without the flags the
-app needs. To run a branch build straight from the source tree:
+`~/.local/bin/squads-cli`. It refuses to embed a build without the
+`watch --events` and `--include-self` flags the app depends on, which
+squads-cli 0.4.0 and later have. To run a branch build straight from the
+source tree:
 
 ```
 SQUADS_CLI_BIN=/path/to/squads-cli/target/release/squads-cli \

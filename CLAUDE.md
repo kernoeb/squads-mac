@@ -11,9 +11,11 @@ swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
 
-`build.sh` needs a `squads-cli` with the `watch --events` and `--include-self`
-flags, which the published release does not have yet. Point it at a branch
-build, or it refuses to package:
+`build.sh` embeds the CLI in the bundle, so the app cannot fall back to an
+older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
+and refuses to package a build without the `watch --events` and
+`--include-self` flags the app depends on. squads-cli 0.4.0 and later have
+them. To package a branch build instead:
 
 ```sh
 SQUADS_CLI_BIN=/path/to/squads-cli/target/release/squads-cli ./build.sh
