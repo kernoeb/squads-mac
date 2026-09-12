@@ -12,6 +12,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/SquadsMac "$APP/Contents/MacOS/SquadsMac"
 
+# The icon is drawn from source on every build, so no image lives in the repo.
+ICONSET="$(mktemp -d)/AppIcon.iconset"
+swift Tools/make-icon.swift "$ICONSET" >/dev/null
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+
 CLI="${SQUADS_CLI_BIN:-$HOME/.local/bin/squads-cli}"
 if [ -x "$CLI" ]; then
     # Embedded, so the bundle cannot silently fall back to an older installed
@@ -39,6 +44,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleDisplayName</key><string>Squads</string>
     <key>CFBundleIdentifier</key><string>com.kernoeb.squadsmac</string>
     <key>CFBundleExecutable</key><string>SquadsMac</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>

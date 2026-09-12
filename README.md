@@ -193,6 +193,15 @@ fetch from Teams, which is out of scope.
 - **No app icon**, and an ad-hoc signature only — fine here, refused on another
   Mac.
 
+## Icon
+
+`Tools/make-icon.swift` draws the icon with CoreGraphics on a 1024 grid and
+writes an `.iconset`. `build.sh` runs it, then `iconutil`, on every build, so no
+image is committed. macOS bakes one image into the `.icns`, so an app icon
+cannot follow the system appearance: this one is a dark tile in `Theme.dark`'s
+colours, which reads on either desktop. The bubble and its dots sit on whole
+pixels at 16 pt, so the dots stay three dots instead of blurring into a band.
+
 ## Tests
 
 ```
