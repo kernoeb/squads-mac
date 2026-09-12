@@ -1,0 +1,84 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```sh
+swift build                      # debug
+swift test                       # 112 tests, swift-testing (not XCTest)
+swift test --filter <name>       # one test or one suite, by name
+./build.sh                       # release, packages SquadsMac.app, draws the icon
+```
+
+`build.sh` needs a `squads-cli` with the `watch --events` and `--include-self`
+flags, which the published release does not have yet. Point it at a branch
+build, or it refuses to package:
+
+```sh
+SQUADS_CLI_BIN=/path/to/squads-cli/target/release/squads-cli ./build.sh
+```
+
+Env vars the app reads: `SQUADS_CLI_BIN` (which CLI to use) and
+`SQUADS_MAC_TIMING` (stopwatch, body counts and a display-link frame meter, all
+written to stderr).
+
+## What this is
+
+A window over [`squads-cli`](https://github.com/aymericcousaert/squads-cli). The
+app makes no network calls of its own. Every request is a CLI process, and the
+CLI owns auth, the Teams API and the Trouter push socket.
+
+Two kinds of process, in `CLI.swift` and `Stream.swift`:
+
+- **One long-lived `watch --push --json --events all --include-self`**, supervised
+  by `Stream`, which restarts it with a backoff and republishes each decoded line
+  on a `PassthroughSubject`. A subject, not `@Published`: two events in one tick
+  must both arrive, not coalesce.
+- **Short one-shot commands** for everything else. `CLI.run` never blocks a
+  thread — a wait would hold one of the cooperative pool's few threads while the
+  work that ends the wait needs one too.
+
+`Session` owns `Chats`, `Conversation` and `Stream` and routes events between
+them. `ROADMAP.md` lists which CLI commands the app does not call yet.
+
+## Things that will bite you
+
+**Scrolling is a three-way balance.** The message list is a `LazyVStack`, which
+only works because `ScrollWatch` ignores a list that is still moving
+(`ListMotion.settled`). A row realised by the reader's own scroll makes the list
+taller, which otherwise reads exactly like a message arriving, and the answer to
+that is a scroll — a loop. A chat opening is the exception: `watch.land()` opens
+a 600ms window where every height change is answered, because that movement is
+ours. Changing any one of the three breaks the other two.
+
+**Per-frame state changes are expensive.** Any state change dirties the view
+graph, and AppKit answers by asking SwiftUI for the window's minimum content
+size, which lays out the whole list. Hover fired on every row sliding under the
+pointer and dropped 40% of frames; it is now gated on a settled list. Text
+becomes selectable on first hover rather than always, because selectable text
+costs a focus responder per line and SwiftUI walks all of them on every redraw.
+Measure with the frame meter before and after, not with profiler sample shares.
+
+**A pushed message is timed by its id.** Teams message ids are the compose time
+in epoch milliseconds (`Timestamp.inMessageID`). The `time` field on a watch line
+is when the CLI printed it, so trusting it stamps a replayed backlog with now.
+
+**Three sources disagree about unread.** The service only counts what its own
+clients have seen, the disk cache cannot know anything current, and the chat on
+screen is ahead of the receipt just sent. `Chats.reconciled` is where that is
+settled; read its comment before touching it.
+
+**Caches are real files in `~/Library/Caches`** — `squads-mac-chats.json` and
+`squads-mac-avatars/`. Never run the app against a fake CLI with the real `HOME`:
+a failed photo fetch is written down as a permanent "this person has no photo",
+and fake chats paint on the next launch.
+
+## Conventions
+
+- Comments explain why, not what. Three lines maximum. Simple English, British
+  spelling. Match the density of the file you are in.
+- Fixtures in `Tests/SquadsMacTests/Fixtures` are invented, not captured. Keep
+  them structurally valid — real id shapes, and a message id whose epoch
+  milliseconds match its own `composeTime` — and keep them obviously fake.
+- Anything measured belongs in the commit message with its number.
