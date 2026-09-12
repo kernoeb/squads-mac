@@ -1,0 +1,230 @@
+import Foundation
+import Testing
+@testable import SquadsMac
+
+/// The HTML has the shape `squads-cli chats messages` prints. The chat behind
+/// it is invented.
+@Suite("HTML rendering")
+struct HTMLTextTests {
+    private struct Fetched: Decodable {
+        let id: String
+        let content: String?
+        let imDisplayName: String?
+    }
+
+    private var messages: [Fetched] {
+        let data = Data(Fixtures.text("chat-messages.json").utf8)
+        return (try? JSONDecoder().decode([Fetched].self, from: data)) ?? []
+    }
+
+    @Test("paragraphs and inline styles")
+    func rendersInlineStyles() {
+        let blocks = HTMLText.render("<p>plain <b>bold</b> <i>italic</i> <code>code</code></p>")
+        #expect(blocks.count == 1)
+        #expect(blocks[0].kind == .paragraph([
+            .plain("plain "), .bold("bold"), .plain(" "), .italic("italic"),
+            .plain(" "), .code("code"),
+        ]))
+    }
+
+    @Test("strong and em are the same as b and i")
+    func treatsSynonyms() {
+        let a = HTMLText.render("<p><strong>x</strong><em>y</em></p>")
+        let b = HTMLText.render("<p><b>x</b><i>y</i></p>")
+        #expect(a.map(\.kind) == b.map(\.kind))
+    }
+
+    @Test("a break starts a new block")
+    func breaksParagraph() {
+        let blocks = HTMLText.render("<p>one<br>two</p>")
+        #expect(blocks.map(\.kind) == [.paragraph([.plain("one")]), .paragraph([.plain("two")])])
+    }
+
+    @Test("a link keeps its text and its href")
+    func rendersLink() {
+        let blocks = HTMLText.render(#"<p>see <a href="https://x.test/a">Jira</a></p>"#)
+        #expect(blocks[0].kind == .paragraph([.plain("see "), .link("Jira", "https://x.test/a")]))
+    }
+
+    @Test("list items become bullets")
+    func rendersList() {
+        let blocks = HTMLText.render("<ul><li>one</li><li>two</li></ul>")
+        #expect(blocks.map(\.kind) == [.bullet([.plain("one")]), .bullet([.plain("two")])])
+    }
+
+    @Test("entities decode, and a nbsp-only paragraph disappears")
+    func decodesEntities() {
+        let blocks = HTMLText.render("<p>&nbsp;</p><p>a &amp; b &lt;c&gt; &quot;d&quot; &#233; &#x41;</p>")
+        #expect(blocks.map(\.kind) == [.paragraph([.plain("a & b <c> \"d\" é A")])])
+    }
+
+    @Test("a reply quote keeps its author and its text")
+    func rendersReplyQuote() throws {
+        let html = try #require(messages.first { $0.id == "1893508293922" }?.content)
+        let blocks = HTMLText.render(html)
+        guard case .quote(let author, let quoted) = blocks.first?.kind else {
+            Issue.record("first block is not a quote")
+            return
+        }
+        #expect(author == "Ada Fenwick")
+        #expect(quoted.count == 1)
+        #expect(quoted[0].kind == .paragraph([
+            .plain("I think Cleo mentioned a difficulty score, or something like it, "
+                + "but I am not sure"),
+        ]))
+        // The reply itself follows the quote.
+        #expect(blocks.count == 2)
+    }
+
+    @Test("a forwarded quote has no author")
+    func rendersForwardQuote() {
+        let blocks = HTMLText.render(
+            #"<p>hi</p><blockquote itemtype="http://schema.skype.com/Forward"><p>fwd</p></blockquote>"#
+        )
+        #expect(blocks.map(\.kind) == [
+            .paragraph([.plain("hi")]),
+            .quote("", [HTMLBlock(id: 0, kind: .paragraph([.plain("fwd")]))]),
+        ])
+    }
+
+    @Test("an emoji image becomes its character, a real one a picture")
+    func rendersImages() {
+        let emoji = HTMLText.render(
+            #"<p>ok <span><img itemtype="http://schema.skype.com/Emoji" alt="🙂"></span></p>"#
+        )
+        #expect(emoji[0].kind == .paragraph([.plain("ok 🙂")]))
+
+        let sourceless = HTMLText.render(
+            #"<p><img itemtype="http://schema.skype.com/AMSImage" alt="image" width="421"></p>"#
+        )
+        #expect(sourceless[0].kind == .paragraph([.attachment("image")]))
+    }
+
+    @Test("a picture with no alt still shows something")
+    func rendersUnlabelledImage() {
+        #expect(HTMLText.render("<p><img src=x></p>")[0].kind == .paragraph([.attachment("image")]))
+    }
+
+    @Test("an image on a Teams host becomes a block of its own, with its size")
+    func rendersPicture() throws {
+        let html = #"<p>before<img src="https://eu-api.asm.skype.com/v1/objects/0-weu-d3-abc/views/imgo" "#
+            + #"itemtype="http://schema.skype.com/AMSImage" width="622.5" height="250" alt="graph">after</p>"#
+        let blocks = HTMLText.render(html)
+        guard case .image(let picture) = blocks[1].kind else {
+            Issue.record("second block is not a picture: \(blocks.map(\.kind))")
+            return
+        }
+        #expect(blocks[0].kind == .paragraph([.plain("before")]))
+        #expect(blocks[2].kind == .paragraph([.plain("after")]))
+        #expect(picture.alt == "graph")
+        #expect(picture.width == 622.5)
+        #expect(picture.height == 250)
+        // The bytes a cached file holds are decided by the object and the view.
+        #expect(picture.key == "0-weu-d3-abc-views-imgo")
+    }
+
+    /// The fetch carries the account's token, so a message must not be able to
+    /// point it at a host of its choosing.
+    @Test("an image from anywhere but Teams is never fetched")
+    func refusesForeignImageHost() {
+        for src in [
+            "https://evil.test/pixel.png",
+            "http://eu-api.asm.skype.com/v1/objects/0-weu-d3-abc/views/imgo",
+            "https://eu-api.asm.skype.com.evil.test/v1/objects/a/views/imgo",
+        ] {
+            let blocks = HTMLText.render("<p><img src=\"\(src)\" alt=\"x\"></p>")
+            #expect(blocks.map(\.kind) == [.paragraph([.attachment("x")])], "fetched \(src)")
+        }
+    }
+
+    /// The declared size is what holds a picture's place before its bytes
+    /// arrive. Every picture in the fixture carries one, but a live chat also
+    /// has images pasted by clients that declare nothing, so both paths have
+    /// to work.
+    @Test("fixture pictures declare a size, and the shape without one still renders")
+    func readsPictureSizes() {
+        let pictures = messages.flatMap { message in
+            HTMLText.render(message.content ?? "").compactMap { block -> Picture? in
+                guard case .image(let picture) = block.kind else { return nil }
+                return picture
+            }
+        }
+        #expect(pictures.count >= 5)
+        #expect(pictures.allSatisfy { ($0.width ?? 0) > 0 && ($0.height ?? 0) > 0 })
+
+        let bare = HTMLText.render(
+            #"<p><img itemscope="" itemtype="http://schema.skype.com/AMSImage" "#
+                + #"itemid="https://eu-api.asm.skype.com/v1/objects/0-weu-d5-abc" "#
+                + #"src="https://eu-api.asm.skype.com/v1/objects/0-weu-d5-abc/views/imgpsh_fullsize_anim" "#
+                + #"alt="cc"></p>"#
+        )
+        guard case .image(let unsized) = bare.first?.kind else {
+            Issue.record("not a picture: \(bare.map(\.kind))")
+            return
+        }
+        #expect(unsized.width == nil)
+        #expect(unsized.height == nil)
+    }
+
+    @Test("a picture is also found on the itemid some messages carry instead")
+    func readsPictureFromItemID() {
+        let blocks = HTMLText.render(
+            #"<p><img itemid="https://eu-api.asm.skype.com/v1/objects/0-frca-d5-ab/views/imgo"></p>"#
+        )
+        guard case .image(let picture) = blocks.first?.kind else {
+            Issue.record("not a picture")
+            return
+        }
+        #expect(picture.alt == "image")
+    }
+
+    @Test("a link opens only what a message has business carrying")
+    func readsLinkDestination() {
+        let opens = { (href: String) in
+            Inline.link("x", href).destination?.absoluteString
+        }
+        #expect(opens("https://x.test/a?b=1") == "https://x.test/a?b=1")
+        #expect(opens("mailto:someone@x.test") == "mailto:someone@x.test")
+        #expect(opens("javascript:alert(1)") == nil)
+        #expect(opens("file:///etc/passwd") == nil)
+        #expect(opens("not a url at all") == nil)
+        // A space in a pasted URL is not a reason to leave it dead.
+        #expect(opens("https://x.test/a b") == "https://x.test/a%20b")
+        #expect(Inline.plain("x").destination == nil)
+    }
+
+    @Test("a stray angle bracket is not a tag")
+    func toleratesLooseText() {
+        #expect(HTMLText.render("<p>a < b</p>")[0].kind == .paragraph([.plain("a < b")]))
+    }
+
+    /// Whatever else changes, nothing that reaches the screen may still be markup.
+    @Test("no message in the fixture leaves tags or entities on screen")
+    func rendersEveryMessage() throws {
+        #expect(messages.count >= 10)
+        for message in messages {
+            for run in runs(HTMLText.render(message.content ?? "")) {
+                #expect(!run.body.contains("<"), "tag left in \(message.id): \(run.body)")
+                #expect(!run.body.contains("&nbsp;"), "entity left in \(message.id)")
+                #expect(!run.body.isEmpty, "empty run in \(message.id)")
+            }
+        }
+    }
+
+    @Test("plain text from the event stream becomes one block a line")
+    func wrapsPlainText() {
+        #expect(HTMLText.plain("one\n\ntwo").map(\.kind) == [
+            .paragraph([.plain("one")]), .paragraph([.plain("two")]),
+        ])
+    }
+
+    private func runs(_ blocks: [HTMLBlock]) -> [Inline] {
+        blocks.flatMap { block -> [Inline] in
+            switch block.kind {
+            case .paragraph(let runs), .bullet(let runs): return runs
+            case .quote(_, let quoted): return self.runs(quoted)
+            case .image: return []
+            }
+        }
+    }
+}

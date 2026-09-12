@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+SquadsMac.app/
+.DS_Store

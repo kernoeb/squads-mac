@@ -1,0 +1,134 @@
+import Combine
+import Foundation
+
+/// The app's root model: what the CLI says about the account, and the wiring
+/// from the event stream into the chat list and the open conversation.
+@MainActor
+final class Session: ObservableObject {
+    enum State: Equatable {
+        /// No usable binary, or the CLI refused to run.
+        case broken(String)
+        case signedOut
+        case ready
+    }
+
+    /// The window is drawn at once and filled in as answers arrive, so this
+    /// only changes for the two cases where there is nothing to draw.
+    @Published private(set) var state: State = .ready
+    @Published private(set) var name = ""
+
+    let stream = Stream()
+    let chats = Chats()
+    let conversation = Conversation()
+
+    private var sink: AnyCancellable?
+    private var started = false
+    private var resyncing = false
+
+    func begin() async {
+        guard !started else { return }
+        started = true
+
+        guard CLI.locate() != nil else {
+            state = .broken(CLI.Failure.notFound.localizedDescription)
+            return
+        }
+
+        let launch = ContinuousClock.now
+        // Three things that do not depend on each other: who you are, the chat
+        // list, and the push socket. Run them together rather than in a queue.
+        listen()
+        stream.start()
+        async let who: Void = Timing.step("users me") { await self.identify() }
+        async let list: Void = Timing.step("chats list") { await self.chats.load() }
+        // What a reaction key draws as, and which custom emotes earlier
+        // sessions saw. Both are wanted before the first conversation paints.
+        async let emoji: Void = Timing.step("emoji list") { await Emoji.shared.load() }
+        Emotes.shared.recall()
+        // After the two fetches are away, so reading a file never delays them.
+        // The window has its real rows from here; the fetch corrects them.
+        await Timing.step("chats restored") { await self.chats.restore() }
+        Timing.note("list on screen", took: launch.duration(to: .now))
+        _ = await (who, list, emoji)
+        Timing.note("chats on screen", took: launch.duration(to: .now))
+
+        // Every command fails the same way without a token, so the chat list
+        // answers the sign-in question too. No separate `auth status` round trip.
+        if let failure = chats.error, CLI.saysSignedOut(failure) {
+            state = .signedOut
+            stream.stop()
+            return
+        }
+
+        // Now the list is on screen and `me` is known, read the top of it in
+        // the background so the first chat opened is already there.
+        conversation.prefetch(chats.all.map(\.id))
+    }
+
+    /// Kills the watch child. Called on the way out, where nothing else will.
+    func stop() {
+        stream.stop()
+    }
+
+    /// Your own MRI, so the list and the conversation can tell your messages
+    /// from everyone else's. `users me` gives the bare id; Teams addresses you
+    /// as `8:orgid:<id>` everywhere else.
+    private func identify() async {
+        struct Me: Decodable, Sendable {
+            let id: String
+            let displayName: String?
+        }
+        guard let me = try? await CLI.json(Me.self, ["users", "me"]) else { return }
+
+        name = me.displayName ?? ""
+        chats.me = "8:orgid:\(me.id)"
+        conversation.me = chats.me
+        conversation.myName = name
+    }
+
+    private func listen() {
+        sink = stream.events.sink { [weak self] event in
+            guard let self else { return }
+            chats.apply(event)
+            conversation.apply(event)
+            // The socket dropped events, so what is on screen may have holes.
+            if case .loss = event { Task { await self.resync() } }
+        }
+    }
+
+    func select(_ id: Chat.ID) async {
+        chats.open = id
+        chats.markRead(id)
+        // The highlight is one line of the list; opening the chat lays out
+        // sixty messages. Both in one pass held the highlight back until the
+        // messages were ready, so the second one waits for the first to draw.
+        await nextFrame()
+        await conversation.open(id)
+    }
+
+    /// Resumes once the run loop has drawn the frame carrying whatever the
+    /// caller changed. Order 3,000,000 is past Core Animation's own commit.
+    private func nextFrame() async {
+        await withCheckedContinuation { continuation in
+            let observer = CFRunLoopObserverCreateWithHandler(
+                nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 3_000_000
+            ) { observer, _ in
+                CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+                continuation.resume()
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        }
+    }
+
+    /// One resync at a time. The push socket reports its backlog as a burst of
+    /// `message_loss` lines, and each one alone would spawn another pair of CLI
+    /// processes over the same two loads.
+    func resync() async {
+        guard !resyncing else { return }
+        resyncing = true
+        defer { resyncing = false }
+        await chats.load()
+        await conversation.reload()
+        stream.clearLoss()
+    }
+}

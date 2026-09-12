@@ -1,0 +1,13 @@
+{"event":"message_loss","source":"push","time":"2030-01-01T15:02:09.751766+00:00"}
+{"event":"message_loss","source":"push","time":"2030-01-01T15:02:09.751956+00:00"}
+{"event":"message_loss","source":"push","time":"2030-01-01T15:02:09.751976+00:00"}
+{"availability":"AvailableIdle","event":"presence","source":"push","time":"2030-01-01T15:02:09.752418+00:00","user_id":"22222222-2222-4222-8222-222222222222"}
+{"availability":"Away","event":"presence","source":"push","time":"2030-01-01T15:02:09.786839+00:00","user_id":"33333333-3333-4333-8333-333333333333"}
+{"availability":"Available","event":"presence","source":"push","time":"2030-01-01T15:02:09.786890+00:00","user_id":"44444444-4444-4444-8444-444444444444"}
+{"availability":"Available","event":"presence","source":"push","time":"2030-01-01T15:02:09.786901+00:00","user_id":"55555555-5555-4555-8555-555555555555"}
+{"availability":"Offline","event":"presence","source":"push","time":"2030-01-01T15:02:09.786910+00:00","user_id":"66666666-6666-4666-8666-666666666666"}
+{"availability":"Available","event":"presence","source":"push","time":"2030-01-01T15:02:09.786918+00:00","user_id":"77777777-7777-4777-8777-777777777777"}
+{"chat_id":"19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2","content":"The sizing rules are all here: https://wiki.acme.example/handbook/widget-sizing… We use them on the big widget batches, to put a rough size on the work before we open a batch (so we know when we can ship, and can talk about what goes in) Your scale and your way of working do not match ours today, so I find it a poor fit for your team You ship far more often, so you see very early what will hold and what will not. And a widget that slips goes in the next batch, a few days later at worst On the Sprocket and Cogwheel lines we have no choice, each batch is 300 to 600 widgets","event":"message_update","from":"Cleo Wexford","from_mri":"8:orgid:33333333-3333-4333-8333-333333333333","message_id":"1893509360719","source":"push","time":"2030-01-01T15:02:57.722747+00:00"}
+{"chat_id":"19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2","event":"read","source":"push","time":"2030-01-01T15:06:38.231903+00:00"}
+{"chat_id":"19:2b3c4d5e6f7081922b3c4d5e6f708192@thread.v2","event":"read","source":"push","time":"2030-01-01T15:11:31.767866+00:00"}
+{"chat_id":"19:2b3c4d5e6f7081922b3c4d5e6f708192@thread.v2","event":"read","source":"push","time":"2030-01-01T15:11:46.629868+00:00"}

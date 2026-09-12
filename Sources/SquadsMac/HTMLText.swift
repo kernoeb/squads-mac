@@ -1,0 +1,479 @@
+import Foundation
+
+/// A styled run inside one line.
+enum Inline: Hashable {
+    case plain(String)
+    case bold(String)
+    case italic(String)
+    case code(String)
+    case link(String, String)
+    /// A picture nobody can fetch: no source, or one no Teams host serves.
+    case attachment(String)
+}
+
+/// An inline picture, and what it takes to fetch it.
+struct Picture: Hashable {
+    let url: URL
+    let alt: String
+    /// What the message says it measures, so the space it will take can be held
+    /// before the bytes arrive.
+    let width: Double?
+    let height: Double?
+
+    /// Teams serves inline images from its own hosts, and the fetch carries the
+    /// account's token. A message can name any host it likes, so only these.
+    private static let hosts = ["skype.com", "teams.microsoft.com"]
+
+    init?(src: String, alt: String, width: Double?, height: Double?) {
+        guard let url = URL(string: src), url.scheme == "https", let host = url.host() else {
+            return nil
+        }
+        guard Self.hosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) else {
+            return nil
+        }
+        self.url = url
+        self.alt = alt
+        self.width = width
+        self.height = height
+    }
+
+    /// The file the bytes are cached under: the object and the view it asks
+    /// for, which is everything that decides them.
+    var key: String {
+        let tail = url.pathComponents.filter { $0 != "/" }.suffix(3).joined(separator: "-")
+        return String(tail.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
+    }
+}
+
+/// A block of a rendered message.
+struct HTMLBlock: Identifiable {
+    enum Kind {
+        case paragraph([Inline])
+        case bullet([Inline])
+        /// A reply quote. The author is empty on a forward.
+        case quote(String, [HTMLBlock])
+        case image(Picture)
+    }
+
+    let id: Int
+    let kind: Kind
+}
+
+/// The id is where the block sits in the message, not part of what it says, so
+/// two blocks that read the same are the same block.
+extension HTMLBlock: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.kind == rhs.kind }
+}
+
+extension HTMLBlock.Kind: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs, rhs) {
+        case (.paragraph(let a), .paragraph(let b)): return a == b
+        case (.bullet(let a), .bullet(let b)): return a == b
+        case (.quote(let a, let x), .quote(let b, let y)): return a == b && x == y
+        case (.image(let a), .image(let b)): return a == b
+        default: return false
+        }
+    }
+}
+
+/// Turns the HTML Teams puts in a message into blocks of styled runs.
+///
+/// `NSAttributedString(html:)` would do this, but it spins up WebKit per
+/// message and gives back fonts and colours that are not the app's.
+enum HTMLText {
+    /// Tags whose content is dropped rather than rendered.
+    private static let opaque: Set<String> = ["script", "style", "head"]
+
+    static func render(_ html: String) -> [HTMLBlock] {
+        var id = 0
+        var parser = Parser(Array(html))
+        return parser.parse().map { kind in
+            defer { id += 1 }
+            return HTMLBlock(id: id, kind: kind)
+        }
+    }
+
+    /// Wraps text that is already plain — the watch stream strips its own HTML.
+    static func plain(_ text: String) -> [HTMLBlock] {
+        var id = 0
+        return text.split(separator: "\n").compactMap { line in
+            let line = line.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { return nil }
+            defer { id += 1 }
+            return HTMLBlock(id: id, kind: .paragraph([.plain(line)]))
+        }
+    }
+
+    /// Plain text as the HTML Teams stores, for a message on its way out.
+    ///
+    /// Sent with `--html` rather than through the CLI's own escaping: that path
+    /// puts every line inside one `<p>`, where the line breaks render as spaces.
+    static func markup(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .map { paragraph in
+                let lines = paragraph.components(separatedBy: "\n").map(escape)
+                return "<p>" + lines.joined(separator: "<br />") + "</p>"
+            }
+            .joined()
+    }
+
+    private static func escape(_ text: String) -> String {
+        var out = ""
+        for character in text {
+            switch character {
+            case "&": out += "&amp;"
+            case "<": out += "&lt;"
+            case ">": out += "&gt;"
+            case "\"": out += "&quot;"
+            default: out.append(character)
+            }
+        }
+        return out
+    }
+
+    private struct Parser {
+        private let chars: [Character]
+        private var i = 0
+        private var blocks: [HTMLBlock.Kind] = []
+        private var runs: [Inline] = []
+        private var text = ""
+        private var bold = 0
+        private var italic = 0
+        private var code = 0
+        private var href: String?
+        private var inItem = false
+
+        init(_ chars: [Character]) {
+            self.chars = chars
+        }
+
+        mutating func parse() -> [HTMLBlock.Kind] {
+            while i < chars.count {
+                if chars[i] == "<", let tag = readTag() {
+                    handle(tag)
+                } else if chars[i] == "&" {
+                    append(readEntity())
+                } else {
+                    append(chars[i])
+                    i += 1
+                }
+            }
+            flushBlock()
+            return blocks
+        }
+
+        private mutating func handle(_ tag: Tag) {
+            switch tag.name {
+            case "p", "div", "ul", "ol", "br", "h1", "h2", "h3", "h4":
+                flushBlock()
+            case "li":
+                flushBlock()
+                inItem = !tag.closing
+            case "b", "strong":
+                flushRun()
+                bold += tag.closing ? -1 : 1
+            case "i", "em":
+                flushRun()
+                italic += tag.closing ? -1 : 1
+            case "code", "pre":
+                flushRun()
+                code += tag.closing ? -1 : 1
+            case "a":
+                flushRun()
+                href = tag.closing ? nil : tag["href"]
+            case "img":
+                image(tag)
+            case "blockquote" where !tag.closing:
+                quote(tag)
+            case let name where opaque.contains(name) && !tag.closing:
+                skipTo(name)
+            default:
+                break
+            }
+        }
+
+        /// Teams wraps every emoji in an `<img>` carrying the character itself
+        /// in `alt`, so those render as text and only real pictures are fetched.
+        private mutating func image(_ tag: Tag) {
+            let alt = tag["alt"] ?? ""
+            if tag["itemtype"]?.contains("Emoji") == true, !alt.isEmpty {
+                append(contentsOf: alt)
+                return
+            }
+            let picture = (tag["src"] ?? tag["itemid"]).flatMap {
+                Picture(
+                    src: $0,
+                    alt: alt.isEmpty ? "image" : alt,
+                    width: tag["width"].flatMap(Double.init),
+                    height: tag["height"].flatMap(Double.init)
+                )
+            }
+            guard let picture else {
+                flushRun()
+                runs.append(.attachment(alt.isEmpty ? "image" : alt))
+                return
+            }
+            // A picture is its own block: it cannot ride inside a line of text.
+            flushBlock()
+            blocks.append(.image(picture))
+        }
+
+        private mutating func quote(_ tag: Tag) {
+            flushBlock()
+            let inner = takeElement("blockquote")
+            var nested = Parser(inner)
+            var quoted = nested.parse()
+            // A reply opens with the author's name in a `<strong>` of its own.
+            // Lift it out, or every quote starts with a stray bold line.
+            var author = ""
+            if case .paragraph(let first) = quoted.first,
+               case .bold(let name) = first.first, first.count == 1 {
+                author = name
+                quoted.removeFirst()
+            }
+            var id = 0
+            let body = quoted.map { kind -> HTMLBlock in
+                defer { id += 1 }
+                return HTMLBlock(id: id, kind: kind)
+            }
+            guard !body.isEmpty || !author.isEmpty else { return }
+            blocks.append(.quote(author, body))
+        }
+
+        /// The characters inside the element just opened, with `i` left after
+        /// its closing tag. Counts nesting so an inner quote does not end it.
+        private mutating func takeElement(_ name: String) -> [Character] {
+            let start = i
+            var depth = 1
+            while i < chars.count {
+                let mark = i
+                guard chars[i] == "<", let tag = readTag() else {
+                    i += 1
+                    continue
+                }
+                guard tag.name == name else { continue }
+                if tag.closing {
+                    depth -= 1
+                    if depth == 0 { return Array(chars[start..<mark]) }
+                } else if !tag.selfClosing {
+                    depth += 1
+                }
+            }
+            return Array(chars[start..<chars.count])
+        }
+
+        private mutating func skipTo(_ name: String) {
+            _ = takeElement(name)
+        }
+
+        private mutating func append(_ c: Character) {
+            // HTML collapses runs of whitespace, and Teams messages carry plenty
+            // of it between tags.
+            guard c.isWhitespace || c == "\u{00A0}" else {
+                text.append(c)
+                return
+            }
+            if text.last == " " { return }
+            // A block never opens on a space, but the gap between two styled
+            // runs is real: dropping it glues "bold" to the word after it.
+            if text.isEmpty, runs.isEmpty { return }
+            text.append(" ")
+        }
+
+        private mutating func append(contentsOf s: String) {
+            for c in s { append(c) }
+        }
+
+        private mutating func flushRun() {
+            let body = text
+            text = ""
+            guard !body.isEmpty else { return }
+            if let href {
+                runs.append(.link(body, href))
+            } else if code > 0 {
+                runs.append(.code(body))
+            } else if bold > 0 {
+                runs.append(.bold(body))
+            } else if italic > 0 {
+                runs.append(.italic(body))
+            } else {
+                runs.append(.plain(body))
+            }
+        }
+
+        private mutating func flushBlock() {
+            flushRun()
+            defer { runs = [] }
+            guard let trimmed = trim(runs) else { return }
+            blocks.append(inItem ? .bullet(trimmed) : .paragraph(trimmed))
+        }
+
+        /// Drops the spaces left at either end by the tags, and blocks that
+        /// held nothing but a `&nbsp;` spacer.
+        private func trim(_ runs: [Inline]) -> [Inline]? {
+            var runs = runs
+            while let first = runs.first, first.body.trimmingCharacters(in: .whitespaces).isEmpty {
+                runs.removeFirst()
+            }
+            while let last = runs.last, last.body.trimmingCharacters(in: .whitespaces).isEmpty {
+                runs.removeLast()
+            }
+            guard !runs.isEmpty else { return nil }
+            if let first = runs.first, case .plain(let s) = first, s.hasPrefix(" ") {
+                runs[0] = .plain(String(s.dropFirst()))
+            }
+            if let last = runs.last, case .plain(let s) = last, s.hasSuffix(" ") {
+                runs[runs.count - 1] = .plain(String(s.dropLast()))
+            }
+            return runs
+        }
+
+        /// A tag at `i`, with `i` left after its `>`. Nil when the `<` opens no
+        /// tag, which happens in text people typed.
+        private mutating func readTag() -> Tag? {
+            var j = i + 1
+            var closing = false
+            if j < chars.count, chars[j] == "/" {
+                closing = true
+                j += 1
+            }
+            var name = ""
+            while j < chars.count, chars[j].isLetter || chars[j].isNumber {
+                name.append(chars[j])
+                j += 1
+            }
+            guard !name.isEmpty else { return nil }
+
+            var attributes: [String: String] = [:]
+            var selfClosing = false
+            while j < chars.count, chars[j] != ">" {
+                if chars[j] == "/" {
+                    selfClosing = true
+                    j += 1
+                    continue
+                }
+                guard chars[j].isLetter else {
+                    j += 1
+                    continue
+                }
+                var key = ""
+                while j < chars.count, chars[j] != "=", chars[j] != ">", !chars[j].isWhitespace {
+                    key.append(chars[j])
+                    j += 1
+                }
+                var value = ""
+                if j < chars.count, chars[j] == "=" {
+                    j += 1
+                    if j < chars.count, chars[j] == "\"" || chars[j] == "'" {
+                        let quote = chars[j]
+                        j += 1
+                        while j < chars.count, chars[j] != quote {
+                            value.append(chars[j])
+                            j += 1
+                        }
+                        j += 1
+                    } else {
+                        while j < chars.count, !chars[j].isWhitespace, chars[j] != ">" {
+                            value.append(chars[j])
+                            j += 1
+                        }
+                    }
+                }
+                attributes[key.lowercased()] = value
+            }
+            guard j < chars.count else { return nil }
+            i = j + 1
+            return Tag(
+                name: name.lowercased(),
+                closing: closing,
+                selfClosing: selfClosing,
+                attributes: attributes
+            )
+        }
+
+        /// The character an entity stands for, with `i` left after its `;`.
+        /// Anything unrecognised comes back as the bare `&` it started with.
+        private mutating func readEntity() -> Character {
+            var j = i + 1
+            var name = ""
+            while j < chars.count, chars[j] != ";", name.count < 10, !chars[j].isWhitespace {
+                name.append(chars[j])
+                j += 1
+            }
+            guard j < chars.count, chars[j] == ";" else {
+                i += 1
+                return "&"
+            }
+            guard let c = Self.entity(name) else {
+                i += 1
+                return "&"
+            }
+            i = j + 1
+            return c
+        }
+
+        /// `&nbsp;` becomes a normal space on purpose: Teams pads messages with
+        /// it, and keeping it would leave spacer paragraphs on screen.
+        static func entity(_ name: String) -> Character? {
+            switch name.lowercased() {
+            case "amp": return "&"
+            case "lt": return "<"
+            case "gt": return ">"
+            case "quot": return "\""
+            case "apos", "#39": return "'"
+            case "nbsp": return " "
+            default: break
+            }
+            guard name.hasPrefix("#") else { return nil }
+            let digits = name.dropFirst()
+            let value: UInt32?
+            if digits.hasPrefix("x") || digits.hasPrefix("X") {
+                value = UInt32(digits.dropFirst(), radix: 16)
+            } else {
+                value = UInt32(digits)
+            }
+            return value.flatMap(Unicode.Scalar.init).map(Character.init)
+        }
+    }
+
+    private struct Tag {
+        let name: String
+        let closing: Bool
+        let selfClosing: Bool
+        let attributes: [String: String]
+
+        subscript(_ key: String) -> String? { attributes[key] }
+    }
+}
+
+extension Inline {
+    /// Where a link run points, if anywhere the window should open.
+    ///
+    /// Only the schemes a message has any business carrying: a chat is not
+    /// allowed to hand the browser a `file:` or a `javascript:` URL.
+    static let schemes: Set<String> = ["http", "https", "mailto", "tel"]
+
+    var destination: URL? {
+        guard case .link(_, let href) = self else { return nil }
+        let url = URL(string: href)
+            ?? href.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URL.init)
+        guard let url, let scheme = url.scheme?.lowercased(), Self.schemes.contains(scheme) else {
+            return nil
+        }
+        return url
+    }
+
+    /// The characters of the run, whatever its style.
+    var body: String {
+        switch self {
+        case .plain(let s), .bold(let s), .italic(let s), .code(let s), .attachment(let s):
+            return s
+        case .link(let s, _):
+            return s
+        }
+    }
+}

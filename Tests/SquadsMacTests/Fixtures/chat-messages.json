@@ -1,0 +1,456 @@
+[
+  {
+    "content": "<p>The sizing rules are all here: <a href=\"https://wiki.acme.example/handbook/widget-sizing\" itemtype=\"http://schema.skype.com/HyperLink\" rel=\"noreferrer noopener\" title=\"https://wiki.acme.example/handbook/widget-sizing\" target=\"_blank\" itemid=\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\">https://wiki.acme.example/handbook/widget-sizing…</a></p>\r\n<p>&nbsp;</p>\r\n<p>We use them on the big widget batches, to put a rough size on the work before we open a batch (so we know when we can ship, and can talk about what goes in)</p>\r\n<p><img src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d12-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01/views/imgo\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" width=\"622.0095693779904\" height=\"250\" alt=\"image\" id=\"x_0-frca-d12-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01\" itemid=\"0-frca-d12-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01\"></p>\r\n<p>&nbsp;</p>\r\n<p>Your scale and your way of working do not match ours today, so I find it a poor fit for your team</p>\r\n<p>You ship far more often, so you see very early what will hold and what will not. And a widget that slips goes in the next batch, a few days later at worst</p>\r\n<p>&nbsp;</p>\r\n<p>On the Sprocket and Cogwheel lines we have no choice, each batch is 300 to 600 widgets</p>",
+    "from": "8:orgid:33333333-3333-4333-8333-333333333333",
+    "imDisplayName": "Cleo Wexford",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": [
+        {
+          "key": "like",
+          "users": [
+            {
+              "mri": "8:orgid:11111111-1111-4111-8111-111111111111",
+              "time": 1893509387181,
+              "value": "1893509387008"
+            },
+            {
+              "mri": "8:orgid:22222222-2222-4222-8222-222222222222",
+              "time": 1893509408194,
+              "value": "1893509407967"
+            }
+          ]
+        }
+      ],
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T14:49:20.7190000Z",
+    "originalArrivalTime": "2030-01-01T14:49:20.7190000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2",
+    "id": "1893509360719",
+    "containerId": null
+  },
+  {
+    "content": "<blockquote itemscope itemtype=\"http://schema.skype.com/Reply\" itemid=\"1893508293922\"><strong itemprop=\"mri\" itemid=\"8:orgid:22222222-2222-4222-8222-222222222222\">Bo Ramsay</strong><span itemprop=\"time\" itemid=\"1893508293922\"></span><p itemprop=\"preview\">We need one shared page saying what this field is really for</p></blockquote>\n<p>what does the widget data model look like? <span title=\"Smile\" type=\"(smile)\" class=\"animated-emoticon-20-smile\" itemscope=\"\"><img itemscope=\"\" itemtype=\"http://schema.skype.com/Emoji\" itemid=\"smile\" src=\"https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/smile/default/20_f.png\" title=\"Smile\" alt=\"🙂\" style=\"width:20px; height:20px\"></span></p>",
+    "from": "8:orgid:11111111-1111-4111-8111-111111111111",
+    "imDisplayName": "Ada Fenwick",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": [
+        {
+          "key": "hurray-acme;0-weu-d7-cccccccccccccccccccccccccccccc01",
+          "users": [
+            {
+              "mri": "8:orgid:11111111-1111-4111-8111-111111111111",
+              "time": 1893508500100,
+              "value": "1893508500000"
+            },
+            {
+              "mri": "8:orgid:22222222-2222-4222-8222-222222222222",
+              "time": 1893508501200,
+              "value": "1893508501000"
+            }
+          ]
+        },
+        {
+          "key": "yes-tone3",
+          "users": [
+            {
+              "mri": "8:orgid:77777777-7777-4777-8777-777777777777",
+              "time": 1893508502300,
+              "value": "1893508502000"
+            }
+          ]
+        }
+      ],
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T14:33:51.5320000Z",
+    "originalArrivalTime": "2030-01-01T14:33:51.5320000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2",
+    "id": "1893508431532",
+    "containerId": null
+  },
+  {
+    "content": "<blockquote itemscope itemtype=\"http://schema.skype.com/Reply\" itemid=\"1893508226988\"><strong itemprop=\"mri\" itemid=\"8:orgid:11111111-1111-4111-8111-111111111111\">Ada Fenwick</strong><span itemprop=\"time\" itemid=\"1893508226988\"></span><p itemprop=\"preview\">I think Cleo mentioned a difficulty score, or something like it, but I am not sure</p></blockquote>\n<p>We need one shared page saying what this field is really for&nbsp;</p>",
+    "from": "8:orgid:22222222-2222-4222-8222-222222222222",
+    "imDisplayName": "Bo Ramsay",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": [
+        {
+          "key": "laugh",
+          "users": [
+            {
+              "mri": "8:orgid:11111111-1111-4111-8111-111111111111",
+              "time": 1893508405773,
+              "value": "1893508405617"
+            }
+          ]
+        }
+      ],
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T14:31:33.9220000Z",
+    "originalArrivalTime": "2030-01-01T14:31:33.9220000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2",
+    "id": "1893508293922",
+    "containerId": null
+  },
+  {
+    "content": "<p><img src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d16-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa02/views/imgo\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" width=\"335.9929078014184\" height=\"250\" alt=\"image\" id=\"x_0-frca-d16-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa02\" itemid=\"0-frca-d16-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa02\"></p>\r\n<p>Any idea what the &quot;Widget size&quot; field is for when you open a batch ?&nbsp;<span title=\"Speechless\" type=\"(speechless)\" class=\"animated-emoticon-20-speechless\" itemscope=\"\"><img itemscope=\"\" itemtype=\"http://schema.skype.com/Emoji\" itemid=\"speechless\" src=\"https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/speechless/default/20_f.png\" title=\"Speechless\" alt=\"😐\" style=\"width:20px; height:20px\"></span></p>",
+    "from": "8:orgid:22222222-2222-4222-8222-222222222222",
+    "imDisplayName": "Bo Ramsay",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": [
+        {
+          "key": "loudlycrying",
+          "users": [
+            {
+              "mri": "8:orgid:77777777-7777-4777-8777-777777777777",
+              "time": 1893508198164,
+              "value": "1893508198046"
+            }
+          ]
+        }
+      ],
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T14:29:14.2370000Z",
+    "originalArrivalTime": "2030-01-01T14:29:14.2370000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2",
+    "id": "1893508154237",
+    "containerId": null
+  },
+  {
+    "content": "<p>Hello, I have something to check with you next week on batch 9.4, though a quick call would be faster</p>",
+    "from": "8:orgid:44444444-4444-4444-8444-444444444444",
+    "imDisplayName": "Dev Halloran",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": [
+        {
+          "key": "like",
+          "users": [
+            {
+              "mri": "8:orgid:55555555-5555-4555-8555-555555555555",
+              "time": 1893488539583,
+              "value": "1893488539313"
+            }
+          ]
+        }
+      ],
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T08:55:26.7090000Z",
+    "originalArrivalTime": "2030-01-01T08:55:26.7090000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:2b3c4d5e6f7081922b3c4d5e6f708192@thread.v2",
+    "id": "1893488126709",
+    "containerId": null
+  },
+  {
+    "content": "<p>Morning all, one quick question: is there any finished (or nearly finished) work I could turn into end to end tests? My week is light, so if anything is short of&nbsp;tests, tell me the order to take them in.&nbsp;</p>\r\n<p>&nbsp;&nbsp;&nbsp;<br>\r\nOther than that I have two or three small fixes waiting, the build fails on the faults we already know about, and one merge request needs my review tell me once the settings are done and I will check the lot.</p>\r\n<p>&nbsp;</p>\r\n<p>Thanks a lot&nbsp;<span title=\"Smiling eyes\" type=\"(smileeyes)\" class=\"animated-emoticon-20-smileeyes\" itemscope=\"\"><img itemscope=\"\" itemtype=\"http://schema.skype.com/Emoji\" itemid=\"smileeyes\" src=\"https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/smileeyes/default/20_f.png\" title=\"Smiling eyes\" alt=\"😊\" style=\"width:20px; height:20px\"></span></p>",
+    "from": "8:orgid:55555555-5555-4555-8555-555555555555",
+    "imDisplayName": "Esme Tolliver",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": [
+        {
+          "key": "like",
+          "users": []
+        }
+      ],
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T07:47:59.1930000Z",
+    "originalArrivalTime": "2030-01-01T07:47:59.1930000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:2b3c4d5e6f7081922b3c4d5e6f708192@thread.v2",
+    "id": "1893484079193",
+    "containerId": null
+  },
+  {
+    "content": "<blockquote itemscope itemtype=\"http://schema.skype.com/Reply\" itemid=\"1893483071579\"><strong itemprop=\"mri\" itemid=\"8:orgid:11111111-1111-4111-8111-111111111111\">Ada Fenwick</strong><span itemprop=\"time\" itemid=\"1893483071579\"></span><p itemprop=\"preview\">it happens as soon as you arrive from another tab, say people &gt; apps, and the people filter goes wrong</p></blockquote>\n<p>great, thanks !&nbsp;</p>",
+    "from": "8:orgid:22222222-2222-4222-8222-222222222222",
+    "imDisplayName": "Bo Ramsay",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": null,
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T07:43:48.7770000Z",
+    "originalArrivalTime": "2030-01-01T07:43:48.7770000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222@unq.gbl.spaces",
+    "id": "1893483828777",
+    "containerId": null
+  },
+  {
+    "content": "<blockquote>\n\r\n<p style=\"margin:0 0 8px 0\"><span style=\"color:#D97757; font-size:20px\">❋</span> <b style=\"font-size:18px\">Claude Code</b></p>\r\n\n\r\n<p style=\"margin:0 0 8px 0\">Bo, the work items are open for the 10 remaining requests marked &quot;take in 9.4&quot;: <b>WID-425 to WID-434</b>, each linked to the request it came from, milestone 9.4.0.</p>\r\n\n\r\n<p style=\"margin:0 0 8px 0\">Two things to decide:</p>\r\n\n\r\n<ol>\r\n\n\r\n<li style=\"margin:0 0 8px 0\">For <b>WID-425</b> (people list, REQ-101), your note said to check whether the current people filter can carry it, perhaps by showing the person before their role. Do we follow that, or test how well the filter holds first?</li>\n\r\n<li style=\"margin:0 0 8px 0\">They are all still <b>Draft</b>. Should they go to Refinement for group sizing, or do some go straight to To do? I would then be missing the size and the owner.</li>\n</ol>\r\n\n\r\n<p style=\"margin:0 0 8px 0\">My view: Refinement for all. WID-430 (stale results until you reload) has no explanation, and the three import faults (WID-431/432/433) arrive with no data set to replay the problem.</p>\r\n\n\r\n<p style=\"margin:0\"><span style=\"color:#8b8b8b; font-size:12px\">sent with squads-cli</span></p>\r\n\n</blockquote>",
+    "from": "8:orgid:11111111-1111-4111-8111-111111111111",
+    "imDisplayName": "Ada Fenwick",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": [
+        {
+          "key": "heart",
+          "users": [
+            {
+              "mri": "8:orgid:22222222-2222-4222-8222-222222222222",
+              "time": 1893480206051,
+              "value": "1893480203651"
+            }
+          ]
+        }
+      ],
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T06:10:06.0510000Z",
+    "originalArrivalTime": "2030-01-01T06:10:06.0510000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:11111111-1111-4111-8111-111111111111_22222222-2222-4222-8222-222222222222@unq.gbl.spaces",
+    "id": "1893478206051",
+    "containerId": null
+  },
+  {
+    "content": "<p>Shall I open a work item ?</p>\r\n<blockquote itemtype=\"http://schema.skype.com/Forward\">\r\n<p><span itemtype=\"http://schema.skype.com/Mention\" itemscope=\"\" itemid=\"0\">Ada</span>&nbsp;<span itemtype=\"http://schema.skype.com/Mention\" itemscope=\"\" itemid=\"1\">Fenwick</span>&nbsp;Two notes on the delayed downloads:&nbsp;</p>\r\n\r\n\r\n<ul>\r\n\r\n\r\n<li>Show the time as well, only the day shows today:&nbsp;</li><li><img itemtype=\"http://schema.skype.com/AMSImage\" itemid=\"0-frca-d4-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa03\" src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d4-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa03/views/imgo\" alt=\"image\" width=\"446\" height=\"236\" id=\"x_x_0-frca-d4-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa03\"></li><li>No idea why attachments turn up on the linked units:</li></ul>\r\n\r\n\r\n<p><img itemtype=\"http://schema.skype.com/AMSImage\" itemid=\"0-frca-d18-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa04\" src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d18-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa04/views/imgo\" alt=\"image\" width=\"375.55309734513276\" height=\"250\" id=\"x_x_0-frca-d18-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa04\"></p>\r\n\r\n\r\n<p>==&gt; Does the split hold between linked units &nbsp;? and against the parent unit ?</p>\r\n\r\n\r\n<ul>\r\n\r\n\r\n<li>The alert stops reacting to a click when the &quot;Document&quot; row stays hidden: <img itemtype=\"http://schema.skype.com/AMSImage\" itemid=\"0-frca-d2-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa05\" src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d2-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa05/views/imgo\" alt=\"image\" width=\"484\" height=\"119\" id=\"x_x_0-frca-d2-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa05\"></li><li>&nbsp;</li></ul>\r\n</blockquote>",
+    "from": "8:orgid:66666666-6666-4666-8666-666666666666",
+    "imDisplayName": "Finn Brakel",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": null,
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T05:16:13.4460000Z",
+    "originalArrivalTime": "2030-01-01T05:16:13.4460000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:11111111-1111-4111-8111-111111111111_66666666-6666-4666-8666-666666666666@unq.gbl.spaces",
+    "id": "1893474973446",
+    "containerId": null
+  },
+  {
+    "content": "<p><img src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d20-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa06/views/imgo\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" width=\"251.81159420289856\" height=\"250\" alt=\"image\" id=\"x_0-frca-d20-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa06\" itemid=\"0-frca-d20-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa06\"></p>\r\n<p><span title=\"Sad\" type=\"(sad)\" class=\"animated-emoticon-20-sad\" itemscope=\"\"><img itemscope=\"\" itemtype=\"http://schema.skype.com/Emoji\" itemid=\"sad\" src=\"https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/sad/default/20_f.png\" title=\"Sad\" alt=\"🙁\" style=\"width:20px; height:20px\"></span></p>",
+    "from": "8:orgid:11111111-1111-4111-8111-111111111111",
+    "imDisplayName": "Ada Fenwick",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": null,
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T04:20:50.2160000Z",
+    "originalArrivalTime": "2030-01-01T04:20:50.2160000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2",
+    "id": "1893471650216",
+    "containerId": null
+  },
+  {
+    "content": "<p>It does, and has done ever since we went online:</p>\r\n<p><img src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d3-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa07/views/imgo\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" width=\"385.48387096774195\" height=\"250\" alt=\"image\" id=\"x_0-frca-d3-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa07\" itemid=\"0-frca-d3-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa07\"></p>",
+    "from": "8:orgid:77777777-7777-4777-8777-777777777777",
+    "imDisplayName": "Gus Pellant",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": null,
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T04:07:53.3770000Z",
+    "originalArrivalTime": "2030-01-01T04:07:53.3770000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2",
+    "id": "1893470873377",
+    "containerId": null
+  },
+  {
+    "content": "<p>&nbsp;</p>\r\n<img src=\"https://media4.giphy.example/media/fake-widget-dance-0001/giphy.gif\" width=\"250\" height=\"250\" alt=\"Widget Dance GIF by Acme Widgets (image GIF)\" style=\"height:auto; margin-top:4px; max-width:100%\">\r\n<p>&nbsp;</p>",
+    "from": "8:orgid:55555555-5555-4555-8555-555555555555",
+    "imDisplayName": "Esme Tolliver",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": null,
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T03:16:54.8210000Z",
+    "originalArrivalTime": "2030-01-01T03:16:54.8210000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:2b3c4d5e6f7081922b3c4d5e6f708192@thread.v2",
+    "id": "1893467814821",
+    "containerId": null
+  },
+  {
+    "content": "<p>Hello, to line up with tools people know (Bun, Deno, Podman, Vector, ...), and because that is how we say it, we suggest dropping <code>Console v2.3.0</code> for <code>Console 2.3</code>&nbsp;</p>\r\n<p>&nbsp;</p>\r\n<p>Same the day a Console <code>3</code> turns up, it would not be <code>Console v3.0.0</code> but <code>Console 3</code></p>\r\n<p>A customer like SPROCKET could then say <code>3</code> plainly, which is less confusing</p>\r\n<p>&nbsp;</p>\r\n<p>Nothing dramatic, but worth asking, does that work for you ?</p>\r\n<p>The plan is to use it on the what is new screen, which is what many tools do, the side bar is still in doubt&nbsp;</p>\r\n<p>&nbsp;</p>\r\n<p><img src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d8-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa08/views/imgo\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" width=\"250\" height=\"85\" alt=\"image\" id=\"x_0-frca-d8-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa08\" itemid=\"0-frca-d8-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa08\"></p>\r\n<p><img src=\"https://eu-api.asm.skype.com/v1/objects/0-frca-d7-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa09/views/imgo\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" width=\"252\" height=\"72\" alt=\"image\" id=\"x_0-frca-d7-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa09\" itemid=\"0-frca-d7-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa09\"></p>",
+    "from": "8:orgid:11111111-1111-4111-8111-111111111111",
+    "imDisplayName": "Ada Fenwick",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": null,
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": [
+        {
+          "key": "like",
+          "users": [
+            {
+              "mri": "8:orgid:22222222-2222-4222-8222-222222222222",
+              "time": 1893466940391,
+              "value": "1893466940319"
+            }
+          ]
+        }
+      ],
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T02:47:20.3910000Z",
+    "originalArrivalTime": "2030-01-01T02:47:20.3910000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2",
+    "id": "1893466040391",
+    "containerId": null
+  },
+  {
+    "content": "<p>The handbook is attached, plus the size table</p>",
+    "from": "8:orgid:22222222-2222-4222-8222-222222222222",
+    "imDisplayName": "Bo Ramsay",
+    "messageType": "RichText/Html",
+    "properties": {
+      "edittime": 0,
+      "subject": null,
+      "files": [
+        {
+          "version": 2,
+          "id": "f11e0001-0000-4000-8000-000000000001",
+          "baseUrl": "https://acme-my.sharepoint.example/personal/bo_ramsay_acme_example",
+          "type": "pdf",
+          "objectUrl": "https://acme-my.sharepoint.example/personal/bo_ramsay_acme_example/Documents/Microsoft%20Teams%20Chat%20Files/widget-handbook.pdf",
+          "itemid": "f11e0001-0000-4000-8000-000000000001",
+          "fileName": "widget-handbook.pdf",
+          "fileType": "pdf",
+          "fileInfo": {
+            "itemId": null,
+            "fileUrl": "https://acme-my.sharepoint.example/personal/bo_ramsay_acme_example/Documents/Microsoft%20Teams%20Chat%20Files/widget-handbook.pdf",
+            "siteUrl": "https://acme-my.sharepoint.example/personal/bo_ramsay_acme_example",
+            "serverRelativeUrl": "/personal/bo_ramsay_acme_example/Documents/Microsoft%20Teams%20Chat%20Files/widget-handbook.pdf",
+            "shareUrl": "https://acme-my.sharepoint.example/:b:/g/personal/bo_ramsay_acme_example/IQDt7fakeShareIdvalue00000",
+            "shareId": "5ba4e001-0000-4000-8000-000000000001"
+          }
+        },
+        {
+          "version": 2,
+          "id": "f11e0002-0000-4000-8000-000000000002",
+          "baseUrl": "https://acme-my.sharepoint.example/personal/bo_ramsay_acme_example",
+          "type": "xlsx",
+          "objectUrl": "https://acme-my.sharepoint.example/personal/bo_ramsay_acme_example/Documents/Microsoft%20Teams%20Chat%20Files/widget-sizes.xlsx",
+          "itemid": "f11e0002-0000-4000-8000-000000000002",
+          "fileName": "widget-sizes.xlsx",
+          "fileType": "xlsx",
+          "fileInfo": null
+        }
+      ],
+      "cards": null,
+      "deletetime": 0,
+      "systemdelete": false,
+      "title": null,
+      "emotions": null,
+      "isread": null,
+      "activity": null
+    },
+    "composeTime": "2030-01-01T03:02:11.4420000Z",
+    "originalArrivalTime": "2030-01-01T03:02:11.4420000Z",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:1a2b3c4d5e6f70819a2b3c4d5e6f7081@thread.v2",
+    "id": "1893466931442",
+    "containerId": null
+  }
+]

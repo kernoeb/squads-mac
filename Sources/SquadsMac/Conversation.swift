@@ -1,0 +1,671 @@
+import AppKit
+import Foundation
+
+/// One message on screen.
+struct Message: Identifiable, Equatable {
+    let id: String
+    var author: String
+    var authorMRI: String
+    var at: Date
+    var blocks: [HTMLBlock]
+    var mine: Bool
+    /// Documents shared with the message. They live beside the text, not in it.
+    var files: [Attachment] = []
+    /// Rewritten by a `message_update`, which carries plain text rather than
+    /// the HTML the same message was fetched with.
+    var edited = false
+    /// Who reacted and with what, in the order Teams groups them.
+    var reactions: [Reaction] = []
+
+    static func == (lhs: Message, rhs: Message) -> Bool {
+        lhs.id == rhs.id
+            && lhs.author == rhs.author
+            && lhs.authorMRI == rhs.authorMRI
+            && lhs.mine == rhs.mine
+            && lhs.at == rhs.at
+            && lhs.edited == rhs.edited
+            && lhs.files == rhs.files
+            && lhs.reactions == rhs.reactions
+            && lhs.blocks == rhs.blocks
+    }
+}
+
+extension Message {
+    /// The order a conversation is read in.
+    ///
+    /// Time first, then the id, because Teams numbers a message with the
+    /// millisecond it was written: it separates two messages whose recorded
+    /// times are equal, and it agrees with the clock when they are not.
+    static func before(_ one: Message, _ other: Message) -> Bool {
+        one.at == other.at ? rank(one.id) < rank(other.id) : one.at < other.at
+    }
+
+    /// Every source of messages put in the one order. Fetch, push, cache and
+    /// outbox all arrive in an order of their own, and none of them is it.
+    static func ordered(_ messages: [Message]) -> [Message] {
+        messages.sorted(by: before)
+    }
+
+    /// A message id as the number Teams means by it, so 100 follows 99 rather
+    /// than preceding it. Anything unparseable sorts before every real id.
+    private static func rank(_ id: ID) -> (Int64, String) {
+        (Int64(id) ?? .min, id)
+    }
+
+    /// A new author, a new day, or a long pause starts a new group.
+    static let groupGap: TimeInterval = 5 * 60
+
+    /// Whether a message shows its author, or continues the one above it.
+    ///
+    /// The grouping rule Discord and Teams both use: consecutive lines from one
+    /// person, close together, read as a single turn.
+    static func heads(_ message: Message, after previous: Message?) -> Bool {
+        guard let previous else { return true }
+        guard previous.authorMRI == message.authorMRI else { return true }
+        guard Calendar.current.isDate(previous.at, inSameDayAs: message.at) else { return true }
+        return message.at.timeIntervalSince(previous.at) > groupGap
+    }
+}
+
+/// A document shared in a message.
+struct Attachment: Identifiable, Equatable, Hashable, Sendable {
+    let id: String
+    var name: String
+    /// The extension Teams recorded, shown when there is one. Nothing carries a
+    /// size: `properties.files` has no such field.
+    var kind: String
+    /// What `chats download-file` is handed. A URL when Teams sent one, which
+    /// spares the CLI a scan of the whole conversation.
+    var source: String
+}
+
+/// A message you have just typed, on screen before Teams has confirmed it.
+struct Pending: Identifiable, Equatable {
+    let id = UUID()
+    /// The chat it was typed in. It outlives being on screen, so a send that
+    /// fails while you are reading somewhere else is still there to retry.
+    var chat: Chat.ID = ""
+    var text: String
+    var at: Date
+    /// Why it did not go out. Nil while it is on its way.
+    var failure: String?
+
+    var blocks: [HTMLBlock] { HTMLText.plain(text) }
+}
+
+/// One row of `squads-cli chats messages`. Teams puts HTML in `content`.
+struct FetchedMessage: Decodable {
+    let id: String
+    let content: String?
+    let from: String?
+    let imDisplayName: String?
+    let composeTime: String?
+    let originalArrivalTime: String?
+    let properties: Properties?
+
+    struct Properties: Decodable {
+        let files: [File]?
+        let emotions: [Emotion]?
+    }
+
+    /// One reaction as Teams stores it: a key and everyone who used it.
+    struct Emotion: Decodable {
+        let key: String
+        let users: [User]?
+
+        struct User: Decodable {
+            let mri: String
+        }
+    }
+
+    /// One shared document. Teams stores these as an escaped JSON string; the
+    /// CLI has already parsed it by the time the app sees it.
+    struct File: Decodable {
+        let id: String?
+        let itemid: String?
+        let fileName: String?
+        let fileType: String?
+        let objectUrl: String?
+        let fileInfo: Info?
+
+        struct Info: Decodable {
+            let fileUrl: String?
+        }
+    }
+}
+
+extension Attachment {
+    /// Nil when the row names no file the window could ever fetch.
+    init?(_ raw: FetchedMessage.File) {
+        guard let id = raw.id ?? raw.itemid ?? raw.fileName else { return nil }
+        guard let source = raw.fileInfo?.fileUrl ?? raw.objectUrl ?? raw.id ?? raw.itemid else {
+            return nil
+        }
+        self.id = id
+        name = raw.fileName ?? "Attachment"
+        kind = raw.fileType ?? ""
+        self.source = source
+    }
+}
+
+/// The messages of the chat on screen.
+@MainActor
+final class Conversation: ObservableObject {
+    @Published private(set) var messages: [Message] = []
+    @Published private(set) var loading = false
+    @Published private(set) var error: String?
+    /// Who is typing right now, cleared on a timer because Teams sends no
+    /// "stopped typing".
+    @Published private(set) var typing: String?
+
+    /// Your own messages, waiting for the real one to come back. Every chat's,
+    /// so none is thrown away by opening another one.
+    @Published private(set) var outbox: [Pending] = []
+
+    /// The ones belonging to the chat on screen.
+    var pending: [Pending] { outbox.filter { $0.chat == chat } }
+
+    /// Attachments being fetched, and the ones that could not be.
+    @Published private(set) var downloads: [Attachment.ID: Download] = [:]
+
+    enum Download: Equatable {
+        case working
+        case failed(String)
+    }
+
+    @Published private(set) var chat: Chat.ID?
+    var me: String?
+    /// Shown as the author of a message that has not come back yet.
+    var myName = ""
+
+    private var typingUntil: Date?
+    private var generation = 0
+
+    /// Every chat read this session, so reopening one paints before the network
+    /// answers. Bounded: a long session otherwise keeps every chat it touched.
+    private var cache: [Chat.ID: [Message]] = [:]
+    /// Which of them was read least recently, so the oldest is the one dropped.
+    private var recent: [Chat.ID] = []
+    private var prefetching: Task<Void, Never>?
+
+    /// How many messages to fetch. Enough to scroll back through a morning
+    /// without making the first paint slow.
+    private nonisolated static let depth = 60
+
+    /// How many chats to keep. Sixty messages each, so this is the memory the
+    /// cache is allowed to cost.
+    private static let remembered = 12
+
+    func open(_ chat: Chat.ID) async {
+        guard chat != self.chat else { return }
+        let began = ContinuousClock.now
+        self.chat = chat
+        typing = nil
+        // Painted at once from what was read before. The fetch below corrects it.
+        show(cache[chat] ?? [])
+        Timing.note(
+            messages.isEmpty ? "open, empty" : "open, cached \(messages.count)",
+            took: began.duration(to: .now)
+        )
+        await Timing.step("open, refreshed") { await self.reload() }
+    }
+
+    func reload() async {
+        guard let chat else { return }
+        generation += 1
+        let token = generation
+        loading = true
+        // Only the newest reload owns the flag. A superseded one clearing it
+        // would take the skeleton away while its replacement is still
+        // fetching, leaving an empty window for the rest of the round trip.
+        defer { if token == generation { loading = false } }
+
+        let mine = me
+        do {
+            let read = try await Self.read(chat, me: mine)
+            guard token == generation else { return }
+            Emotes.shared.remember(read.flatMap { $0.reactions.map(\.key) })
+            show(Self.merged(read, with: messages))
+            keep(messages, for: chat)
+            settle()
+            if error != nil { error = nil }
+        } catch {
+            guard token == generation else { return }
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// What to show once a fetch lands, given what is already on screen.
+    ///
+    /// A message pushed while the fetch was in flight is not in what came back,
+    /// and neither is one Teams has not finished indexing. Both are kept, and
+    /// the id check is what stops them landing twice.
+    ///
+    /// Only back to the oldest message fetched: what is on screen from before
+    /// that belongs to a page this fetch did not cover, and carrying it would
+    /// let the list grow with every reload.
+    nonisolated static func merged(_ fetched: [Message], with shown: [Message]) -> [Message] {
+        guard let oldest = fetched.first else { return shown }
+        let known = Set(fetched.map(\.id))
+        let missed = shown.filter { !known.contains($0.id) && !Message.before($0, oldest) }
+        return Message.ordered(fetched + missed)
+    }
+
+    /// The only way messages reach the screen, so the order cannot depend on
+    /// which source got here first.
+    private func show(_ next: [Message]) {
+        let ordered = Message.ordered(next)
+        // A reload usually finds exactly what is already on screen. Assigning
+        // it anyway rebuilds every row for no change.
+        guard ordered != messages else { return }
+        messages = ordered
+        Timing.mark("shown \(ordered.count)")
+    }
+
+    /// Reads the chats at the top of the list into the cache, so the first open
+    /// of one is as quick as a second.
+    ///
+    /// Background priority and a process each: an open the user asked for runs
+    /// its own fetch beside these and never waits on them.
+    func prefetch(_ ids: [Chat.ID]) {
+        let wanted = ids.prefix(Self.prefetched).filter { cache[$0] == nil && $0 != chat }
+        guard !wanted.isEmpty else { return }
+        let mine = me
+        prefetching?.cancel()
+        prefetching = Task(priority: .background) { [weak self] in
+            await Timing.step("prefetch, \(wanted.count) chats") {
+                await withTaskGroup(of: (Chat.ID, [Message])?.self) { group in
+                    for id in wanted {
+                        group.addTask(priority: .background) {
+                            guard let read = try? await Self.read(id, me: mine) else { return nil }
+                            return (id, read)
+                        }
+                    }
+                    for await done in group {
+                        guard let self, let (id, read) = done else { continue }
+                        // Never over a chat opened since: that read is fresher.
+                        guard self.cache[id] == nil else { continue }
+                        self.keep(read, for: id)
+                    }
+                }
+            }
+        }
+    }
+
+    /// How many chats to read ahead. Each is a process and a round trip, so
+    /// this is a handful, not the list.
+    private static let prefetched = 3
+
+    /// One conversation, off the main actor: this runs a process, decodes sixty
+    /// messages and parses their HTML. Parsing here rather than at the call
+    /// site is main-thread time the window spends drawing instead.
+    private nonisolated static func read(_ chat: Chat.ID, me: String?) async throws -> [Message] {
+        let rows = try await CLI.json(
+            [FetchedMessage].self, ["chats", "messages", chat, "--limit", String(depth)]
+        )
+        return Message.ordered(rows.map { convert($0, me: me) })
+    }
+
+    /// Holds a chat's messages for the next time it is opened, dropping the
+    /// chat nobody has looked at for longest once the cache is full.
+    private func keep(_ messages: [Message], for chat: Chat.ID) {
+        cache[chat] = messages
+        recent.removeAll { $0 == chat }
+        recent.append(chat)
+        while recent.count > Self.remembered {
+            cache.removeValue(forKey: recent.removeFirst())
+        }
+    }
+
+    func apply(_ event: StreamEvent) {
+        guard event.chat == chat else { return }
+        switch event {
+        case .message(let post):
+            append(post)
+        case .messageUpdate(let post):
+            update(post)
+        case .typing(_, let from):
+            typing = from.isEmpty ? "Someone" : from
+            typingUntil = Date().addingTimeInterval(Self.typingLifetime)
+        case .read, .loss, .presence:
+            break
+        }
+    }
+
+    /// Teams never says typing stopped, so the hint is given a life of its own.
+    private static let typingLifetime: TimeInterval = 8
+
+    func expireTyping() {
+        guard let until = typingUntil, until <= Date() else { return }
+        typing = nil
+        typingUntil = nil
+    }
+
+    private func append(_ post: StreamEvent.Post) {
+        typing = nil
+        let mine = post.fromMRI == me
+        guard let next = Self.appended(post, to: messages, mine: mine) else { return }
+        show(next)
+        // `--include-self` echoes your own messages back, so one of yours
+        // retires the local copy rather than landing beside it.
+        if mine { settle() }
+        if let chat { keep(messages, for: chat) }
+    }
+
+    /// Where a pushed message goes. Nil when it is already on screen: the same
+    /// message can arrive twice, once on the socket and once in a reload that
+    /// raced it.
+    ///
+    /// Its place is its time, not its turn: a reconnect replays the backlog,
+    /// and the socket is under no promise to hand it over oldest first.
+    nonisolated static func appended(
+        _ post: StreamEvent.Post, to messages: [Message], mine: Bool
+    ) -> [Message]? {
+        guard !messages.contains(where: { $0.id == post.id }) else { return nil }
+        return Message.ordered(messages + [Message(
+            id: post.id,
+            author: post.from,
+            authorMRI: post.fromMRI,
+            at: post.at,
+            blocks: HTMLText.plain(post.text),
+            mine: mine
+        )])
+    }
+
+    /// An edit or a reaction landing on a message already on screen. Matched by
+    /// id, so it rewrites in place rather than appearing as a new message.
+    ///
+    /// The event says which message changed but not how, so the reactions are
+    /// read back either way.
+    ///
+    /// A reaction arrives as an update carrying the message's own text, so the
+    /// words have to be compared: marking the message "edited" for a reaction
+    /// says someone rewrote it when nobody did.
+    private func update(_ post: StreamEvent.Post) {
+        guard let at = messages.firstIndex(where: { $0.id == post.id }) else { return }
+        if Self.rewrites(post.text, of: messages[at]) {
+            messages[at].blocks = HTMLText.plain(post.text)
+            messages[at].edited = true
+            if let chat { keep(messages, for: chat) }
+        }
+        refreshReactions(of: post.id)
+    }
+
+    /// Whether an update's text is a new version of the message, rather than
+    /// the same words coming back around a reaction.
+    nonisolated static func rewrites(_ text: String, of message: Message) -> Bool {
+        !text.isEmpty && words(text) != words(message.blocks)
+    }
+
+    /// Reactions being read back, and those waiting their turn. A busy message
+    /// can update several times a second, and each read is a process.
+    private var refreshing = Backlog<Message.ID>(limit: Conversation.refreshAtOnce)
+    private var queuedRefresh: Set<Message.ID> = []
+
+    /// Two at a time. A read is one process and one small fetch, and nothing on
+    /// screen is waiting for it.
+    private static let refreshAtOnce = 2
+
+    /// Reads one message's reactions back from Teams.
+    ///
+    /// One in flight per message: a burst of updates on the same message is one
+    /// read, and the last state wins because the read follows the burst.
+    func refreshReactions(of id: Message.ID) {
+        guard queuedRefresh.insert(id).inserted else { return }
+        refreshing.add(id)
+        startRefreshing()
+    }
+
+    private func startRefreshing() {
+        while let id = refreshing.next() {
+            Task { [weak self] in await self?.readReactions(of: id) }
+        }
+    }
+
+    private func readReactions(of id: Message.ID) async {
+        defer {
+            queuedRefresh.remove(id)
+            refreshing.finished()
+            startRefreshing()
+        }
+        guard let chat else { return }
+        guard let rows = try? await Self.reactions(of: id, in: chat) else { return }
+        // The chat may have changed while the read was out.
+        guard chat == self.chat else { return }
+        apply(Reaction.from(rows, me: me), to: id)
+    }
+
+    /// Off the main actor: this runs a process and a round trip.
+    private nonisolated static func reactions(
+        of id: Message.ID, in chat: Chat.ID
+    ) async throws -> [ReactionRow] {
+        try await CLI.json([ReactionRow].self, ["chats", "reactions", chat, "--message-id", id])
+    }
+
+    private func apply(_ reactions: [Reaction], to id: Message.ID) {
+        guard let at = messages.firstIndex(where: { $0.id == id }) else { return }
+        guard messages[at].reactions != reactions else { return }
+        messages[at].reactions = reactions
+        Emotes.shared.remember(reactions.map(\.key))
+        if let chat { keep(messages, for: chat) }
+    }
+
+    /// Names for the MRIs on screen, so a reaction can say who left it. Built
+    /// from the messages themselves: everyone who reacted in a chat has almost
+    /// always spoken in it, and asking Graph per person would be a process each.
+    var names: [String: String] {
+        var found: [String: String] = [:]
+        for message in messages where !message.author.isEmpty {
+            found[message.authorMRI] = message.author
+        }
+        if let me { found[me] = "You" }
+        return found
+    }
+
+    /// Adds your reaction, or takes it back when it is already yours.
+    ///
+    /// The chip moves at once and Teams is told afterwards: a reaction is a
+    /// click, and waiting a round trip to see it makes the window feel broken.
+    func react(to id: Message.ID, key: String) async {
+        guard let chat, let at = messages.firstIndex(where: { $0.id == id }) else { return }
+        let before = messages[at].reactions
+        let remove = before.first { $0.key == key }?.mine ?? false
+        messages[at].reactions = Self.toggled(before, key: key, me: me, remove: remove)
+        Emotes.shared.remember([key])
+
+        var arguments = ["chats", "react", chat, key, "--message-id", id]
+        if remove { arguments.append("--remove") }
+        do {
+            _ = try await CLI.run(arguments)
+        } catch {
+            // Put it back rather than show a reaction Teams never took.
+            if let now = messages.firstIndex(where: { $0.id == id }) {
+                messages[now].reactions = before
+            }
+            self.error = error.localizedDescription
+            return
+        }
+        // What Teams stored, which is also everyone else's reactions arriving
+        // since. The optimistic chip is replaced by the real one.
+        refreshReactions(of: id)
+    }
+
+    /// The reactions after your click, before Teams has been told.
+    nonisolated static func toggled(
+        _ reactions: [Reaction], key: String, me: String?, remove: Bool
+    ) -> [Reaction] {
+        guard let me else { return reactions }
+        var next = reactions
+        if let at = next.firstIndex(where: { $0.key == key }) {
+            if remove {
+                next[at].who.removeAll { $0 == me }
+                next[at].mine = false
+                if next[at].who.isEmpty { next.remove(at: at) }
+            } else if !next[at].mine {
+                next[at].who.append(me)
+                next[at].mine = true
+            }
+        } else if !remove {
+            next.append(Reaction(key: key, who: [me], mine: true))
+        }
+        return next
+    }
+
+    /// Downloads an attachment and shows it in Finder.
+    ///
+    /// Never opens it: a document out of a chat is not something to run on a
+    /// double click, and Finder is where you decide what to do with it.
+    func reveal(_ file: Attachment) async {
+        guard let chat, downloads[file.id] != .working else { return }
+        downloads[file.id] = .working
+        // Both halves come out of the message, and a path is joined here, so
+        // neither may carry a separator or a `..` out of the temp directory.
+        let folder = Self.downloadFolder.appending(path: Self.safe(file.id))
+        let target = folder.appending(path: Self.safe(file.name))
+        do {
+            try await Self.fetch(file, of: chat, into: folder, as: target)
+        } catch {
+            downloads[file.id] = .failed(error.localizedDescription)
+            return
+        }
+        downloads[file.id] = nil
+        NSWorkspace.shared.activateFileViewerSelecting([target])
+    }
+
+    /// The attachment's bytes, off the main actor. The same one opened twice is
+    /// fetched once.
+    private nonisolated static func fetch(
+        _ file: Attachment, of chat: Chat.ID, into folder: URL, as target: URL
+    ) async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let cached = (try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard cached == 0 else { return }
+        _ = try await CLI.run(
+            ["chats", "download-file", chat, file.source, "--output", target.path]
+        )
+    }
+
+    /// Cleared out of the temp directory by the system, not by the app.
+    private nonisolated static let downloadFolder = FileManager.default.temporaryDirectory
+        .appending(path: "squads-mac-files")
+
+    /// One path component, whatever the message called it. `appending(path:)`
+    /// resolves nothing, so a name of its own choosing would otherwise write
+    /// wherever it liked.
+    nonisolated static func safe(_ name: String) -> String {
+        let flattened = String(name.map { $0 == "/" || $0 == ":" || $0 == "\0" ? "-" : $0 })
+        let trimmed = flattened.drop { $0 == "." || $0 == " " }
+        return trimmed.isEmpty ? "file" : String(trimmed)
+    }
+
+    /// Puts the message on screen, then sends it. The window never waits on the
+    /// network to show what you typed.
+    func send(_ typed: String) async {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let chat else { return }
+        let entry = Pending(chat: chat, text: text, at: Date())
+        outbox.append(entry)
+        await deliver(entry.id)
+    }
+
+    /// Sends a message that failed the first time, from the copy still on screen.
+    func retry(_ id: Pending.ID) async {
+        guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
+        outbox[at].failure = nil
+        await deliver(id)
+    }
+
+    /// Throws away a message that failed. Only ever called from the button next
+    /// to it, so nothing the user typed disappears on its own.
+    func discard(_ id: Pending.ID) {
+        outbox.removeAll { $0.id == id }
+    }
+
+    private func deliver(_ id: Pending.ID) async {
+        guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
+        let chat = outbox[at].chat
+        let body = HTMLText.markup(outbox[at].text)
+        do {
+            // `--html` because the CLI's own escaping puts every line in one
+            // paragraph, where the line breaks render as spaces.
+            _ = try await CLI.run(["chats", "send", chat, "--stdin", "--html"], input: body)
+        } catch {
+            guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
+            outbox[at].failure = error.localizedDescription
+            return
+        }
+        // The echo can be slower than the send call, and only the fetched copy
+        // carries the HTML Teams stored. Nothing to refetch if you have moved
+        // on: opening that chat again reloads it anyway.
+        guard chat == self.chat else { return }
+        await reload()
+    }
+
+    /// Drops the local copy of a message once the real one is on screen.
+    private func settle() {
+        let done = Self.settled(pending, by: messages)
+        outbox.removeAll { done.contains($0.id) }
+    }
+
+    /// Which local copies the messages on screen have replaced.
+    ///
+    /// Matched on their text: `chats send` prints a success line, not the id it
+    /// was given, so there is no id to match on until the CLI hands one back.
+    nonisolated static func settled(_ outbox: [Pending], by messages: [Message]) -> Set<Pending.ID> {
+        // One real message retires one local copy, so sending the same words
+        // twice does not make the second copy disappear with the first.
+        var taken: Set<Message.ID> = []
+        var done: Set<Pending.ID> = []
+        for entry in outbox where entry.failure == nil {
+            guard let match = messages.first(where: { message in
+                message.mine
+                    && !taken.contains(message.id)
+                    && message.at >= entry.at.addingTimeInterval(-Self.slack)
+                    && Self.words(message.blocks) == Self.words(entry.text)
+            }) else { continue }
+            taken.insert(match.id)
+            done.insert(entry.id)
+        }
+        return done
+    }
+
+    /// How far the clock on a sent message may differ from ours.
+    private nonisolated static let slack: TimeInterval = 120
+
+    /// The words of a message, with every kind of whitespace flattened, so the
+    /// text typed here and the HTML Teams stored compare equal.
+    nonisolated static func words(_ blocks: [HTMLBlock]) -> String {
+        words(blocks.map(text(of:)).joined(separator: " "))
+    }
+
+    nonisolated static func words(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private nonisolated static func text(of block: HTMLBlock) -> String {
+        switch block.kind {
+        case .paragraph(let runs), .bullet(let runs):
+            return runs.map(\.body).joined()
+        case .quote(let author, let quoted):
+            return ([author] + quoted.map(text(of:))).joined(separator: " ")
+        case .image:
+            return ""
+        }
+    }
+
+    nonisolated static func convert(_ raw: FetchedMessage, me: String?) -> Message {
+        // Older CLI builds leave `composeTime` null, and the id carries the same
+        // millisecond, so a row without either is the only one left guessing.
+        let when = raw.composeTime ?? raw.originalArrivalTime ?? ""
+        return Message(
+            id: raw.id,
+            author: raw.imDisplayName ?? "",
+            authorMRI: raw.from ?? "",
+            at: Timestamp.parse(when) ?? Timestamp.inMessageID(raw.id) ?? Date(),
+            blocks: HTMLText.render(raw.content ?? ""),
+            mine: raw.from != nil && raw.from == me,
+            files: (raw.properties?.files ?? []).compactMap(Attachment.init),
+            reactions: Reaction.from(raw.properties?.emotions, me: me)
+        )
+    }
+}
