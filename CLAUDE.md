@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 129 tests, swift-testing (not XCTest)
+swift test                       # 134 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -73,6 +73,14 @@ is when the CLI printed it, so trusting it stamps a replayed backlog with now.
 saying the token is stored. An expired refresh token does not say
 "Not authenticated" — it says `invalid_grant` from Microsoft — and
 `CLI.saysSignedOut` has to know both or the window paints a 400 body at you.
+
+**A pass-through overlay cannot change the cursor.** AppKit delivers a cursor
+update by hit testing, so a view that returns nil from `hitTest` is never asked,
+and one that does not take the clicks and the selection with it. `LinkCursor`
+therefore measures rather than intercepts: it lays the runs out again with
+TextKit and compares the pointer against the rectangles in
+`onContinuousHover`. It changes no SwiftUI state on a mouse move, because that
+would lay out the whole message list for every one.
 
 **The socket announces a backlog every time it connects.** Three
 `message_loss` lines land within a second of the watch starting, and answering

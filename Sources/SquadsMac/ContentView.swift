@@ -823,10 +823,7 @@ private struct BlockView: View {
     var body: some View {
         switch block.kind {
         case .paragraph(let runs):
-            styled(runs)
-                .font(.system(size: 13.5))
-                .foregroundStyle(theme.text)
-                .lineSpacing(2)
+            line(runs)
 
         case .bullet(let runs):
             HStack(alignment: .firstTextBaseline, spacing: 9) {
@@ -834,10 +831,7 @@ private struct BlockView: View {
                     .fill(theme.accent.opacity(0.55))
                     .frame(width: 4, height: 4)
                     .offset(y: -3)
-                styled(runs)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(theme.text)
-                    .lineSpacing(2)
+                line(runs)
             }
 
         case .quote(let author, let quoted):
@@ -868,6 +862,19 @@ private struct BlockView: View {
     private func styled(_ runs: [Inline]) -> Text {
         runs.reduce(Text(verbatim: "")) { $0 + $1.text(theme) }
     }
+
+    /// One line of a message, with the pointer turned into a hand over any
+    /// link in it. The overlay measures; it never draws.
+    @ViewBuilder
+    private func line(_ runs: [Inline]) -> some View {
+        styled(runs)
+            .font(.system(size: Self.size))
+            .foregroundStyle(theme.text)
+            .lineSpacing(2)
+            .linkCursor(runs, size: Self.size)
+    }
+
+    private static let size: CGFloat = 13.5
 }
 
 extension Inline {
