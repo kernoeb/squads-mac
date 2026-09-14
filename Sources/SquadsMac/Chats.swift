@@ -51,15 +51,28 @@ final class Chats: ObservableObject {
     /// Your own MRI, so your own messages never light up the list.
     var me: String?
 
+    init() {}
+
+    /// A list that already has rows. The app fills one from the cache and the
+    /// fetch; this is for tests that need a badge to act on.
+    init(showing rows: [Chat]) {
+        all = rows
+    }
+
     func load() async {
         loading = true
         defer { loading = false }
+        // Noted before the request goes out, so a badge marked while it was in
+        // flight can be told from one the fetch already knew about.
+        let asked = Date()
         do {
             // `--with-members` is what carries the member IDs the avatars need.
             // It costs no extra request: the CLI already has them.
             let fetched = try await CLI.json([Chat].self, ["chats", "list", "--with-members"])
             let unreceipted = open.map { receipts[$0] == .failed } ?? false
-            all = Self.reconciled(fetched, with: all, open: open, unreceipted: unreceipted)
+            let fresh = Set(marked.filter { $0.value > asked }.keys)
+            all = Self.reconciled(fetched, keeping: fresh, open: open, unreceipted: unreceipted)
+            marked = marked.filter { fresh.contains($0.key) }
             error = nil
             ChatsCache.keep(all)
         } catch {
@@ -75,6 +88,7 @@ final class Chats: ObservableObject {
         error = nil
         open = nil
         receipts = [:]
+        marked = [:]
         ChatsCache.forget()
     }
 
@@ -111,36 +125,46 @@ final class Chats: ObservableObject {
 
     /// What the list shows once a fetch lands, given what is already on screen.
     ///
-    /// Unread marked here since the last fetch is not in what came back: the
-    /// service only counts what its own clients have seen. The chat on screen
-    /// goes the other way — the service lags the read receipt just sent, so its
-    /// word alone does not put the badge back while you are reading.
+    /// `keeping` is the badges marked here while the fetch was in flight: a
+    /// message that arrived after the request went out cannot be in what came
+    /// back. Every other badge defers to the service, which is what lets a chat
+    /// read on your phone stop being unread here.
     ///
-    /// `unreceipted` is the exception: telling Teams failed, so the chat really
-    /// is unread and saying otherwise would hide a broken write.
+    /// The chat on screen goes the other way — the service lags the read
+    /// receipt just sent, so its word alone does not put the badge back while
+    /// you are reading. `unreceipted` is the exception: telling Teams failed,
+    /// so the chat really is unread and saying otherwise would hide a broken
+    /// write.
     ///
     /// Rows restored from disk carry no unread, so nothing here can resurrect a
     /// badge from a snapshot; only this session's own knowledge survives.
     nonisolated static func reconciled(
-        _ fetched: [Chat], with shown: [Chat], open: Chat.ID?, unreceipted: Bool
+        _ fetched: [Chat], keeping fresh: Set<Chat.ID>, open: Chat.ID?, unreceipted: Bool
     ) -> [Chat] {
-        let stillUnread = Set(shown.filter(\.unread).map(\.id))
-        return fetched.map { chat in
+        fetched.map { chat in
             var chat = chat
-            if stillUnread.contains(chat.id), chat.id != open { chat.unread = true }
+            if fresh.contains(chat.id), chat.id != open { chat.unread = true }
             if chat.id == open { chat.unread = unreceipted && chat.unread }
             return chat
         }
     }
 
     func apply(_ event: StreamEvent) {
-        // A read marker moved, but Teams does not say whose. Clearing the badge
-        // on it would wipe a group chat the moment anyone else looked at it.
+        // Your own read marker moved, here or on another device. This is the
+        // only event that speaks for you: a `read` on the stream is a colleague
+        // moving theirs, which says nothing about what you have seen.
+        if case .unread(let chat, let unread) = event {
+            unread ? raise(chat) : clear(chat)
+            return
+        }
         guard case .message(let post) = event else { return }
         guard let at = all.firstIndex(where: { $0.id == post.chat }) else { return }
 
         var chat = all.remove(at: at)
-        if chat.id != open, post.fromMRI != me { chat.unread = true }
+        if chat.id != open, post.fromMRI != me {
+            chat.unread = true
+            marked[chat.id] = Date()
+        }
         all.insert(chat, at: 0)
         // Read as it lands: a message arriving in the chat you are looking at
         // is one you have seen, so Teams is told rather than left to call it
@@ -151,11 +175,29 @@ final class Chats: ObservableObject {
     /// Call when a chat is put on screen, and when one arrives in the chat
     /// already there. Clears the badge here and tells Teams in the background.
     func markRead(_ id: Chat.ID) {
-        if let at = all.firstIndex(where: { $0.id == id }), all[at].unread {
-            all[at].unread = false
-        }
+        clear(id)
         tell(id)
     }
+
+    /// Takes the badge off, and forgets that this session put it there.
+    private func clear(_ id: Chat.ID) {
+        marked[id] = nil
+        guard let at = all.firstIndex(where: { $0.id == id }), all[at].unread else { return }
+        all[at].unread = false
+    }
+
+    /// Puts the badge on. Never for the chat on screen: you are reading it, and
+    /// the receipt for it may still be going out.
+    private func raise(_ id: Chat.ID) {
+        guard id != open else { return }
+        guard let at = all.firstIndex(where: { $0.id == id }), !all[at].unread else { return }
+        all[at].unread = true
+        marked[id] = Date()
+    }
+
+    /// When this session marked each chat unread, so a fetch can tell a badge
+    /// it raced from one it is entitled to clear.
+    private var marked: [Chat.ID: Date] = [:]
 
     /// Whether Teams has been told, per chat. Only a failure is acted on: it is
     /// what stops `reconciled` hiding a chat that really is still unread.
@@ -207,5 +249,6 @@ final class Chats: ObservableObject {
     private func restore(_ id: Chat.ID) {
         guard let at = all.firstIndex(where: { $0.id == id }) else { return }
         all[at].unread = true
+        marked[id] = Date()
     }
 }

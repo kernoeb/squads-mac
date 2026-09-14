@@ -85,6 +85,62 @@ struct StreamEventTests {
         }
     }
 
+    /// Without the reader, a read on your phone cannot be told from a
+    /// colleague reading a group chat, and the badge has to stay put.
+    @Test("a read marker says who moved it")
+    func decodesTheReader() throws {
+        let line = try #require(lines.first { $0.contains("\"event\":\"read\"") })
+        guard case .read(_, let by) = try #require(StreamEvent.decode(line)) else {
+            Issue.record("not a read")
+            return
+        }
+        #expect(by == "8:orgid:33333333-3333-4333-8333-333333333333")
+    }
+
+    /// A CLI older than 0.6.0 sends none, and an empty one must never match
+    /// your own MRI.
+    @Test("a read marker naming nobody still decodes")
+    func decodesAnAnonymousReader() throws {
+        let line = #"{"event":"read","chat_id":"19:a@thread.v2","source":"push"}"#
+        guard case .read(let chat, let by) = try #require(StreamEvent.decode(line)) else {
+            Issue.record("not a read")
+            return
+        }
+        #expect(chat == "19:a@thread.v2")
+        #expect(by.isEmpty)
+    }
+
+    /// The event the unread badge follows. Your own read marker, not anyone
+    /// else's, so a false here takes the badge off.
+    @Test("an unread change decodes both ways")
+    func decodesUnread() throws {
+        let read = #"{"event":"unread","chat_id":"19:a@thread.v2","unread":false,"source":"push"}"#
+        #expect(StreamEvent.decode(read) == .unread(chat: "19:a@thread.v2", unread: false))
+
+        let unread = #"{"event":"unread","chat_id":"19:a@thread.v2","unread":true,"source":"push"}"#
+        #expect(StreamEvent.decode(unread) == .unread(chat: "19:a@thread.v2", unread: true))
+    }
+
+    /// Without the flag there is no state to apply, and guessing one would
+    /// either raise a badge or clear one.
+    @Test("an unread line missing its state is dropped")
+    func dropsUnreadWithoutState() {
+        #expect(StreamEvent.decode(#"{"event":"unread","chat_id":"19:a@thread.v2"}"#) == nil)
+    }
+
+    /// A pushed message carries both shapes: the flattened text a terminal
+    /// shows, and the HTML a window can draw.
+    @Test("a pushed message carries the HTML Teams sent")
+    func decodesHTML() throws {
+        let line = #"{"event":"message","chat_id":"19:a@thread.v2","message_id":"1700000000000","content":"hello you","content_html":"<p>hello <b>you</b></p>","from":"Ada","from_mri":"8:orgid:u1"}"#
+        guard case .message(let post) = try #require(StreamEvent.decode(line)) else {
+            Issue.record("not a message")
+            return
+        }
+        #expect(post.html == "<p>hello <b>you</b></p>")
+        #expect(post.text == "hello you")
+    }
+
     @Test("lines split off a stream buffer, never mid-character")
     func splitsLines() {
         var buffer = Data("{\"event\":\"read\",\"chat_id\":\"19:é@x\"}\n{\"ev".utf8)
@@ -106,6 +162,7 @@ struct StreamEventTests {
         case .messageUpdate: return "message_update"
         case .typing: return "typing"
         case .read: return "read"
+        case .unread: return "unread"
         case .loss: return "loss"
         case .presence: return "presence"
         }

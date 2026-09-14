@@ -406,3 +406,45 @@ struct MessageEqualityTests {
         #expect(message() != reacted)
     }
 }
+/// A quoted reply arriving live. The flattened text runs the quote's author
+/// into the line below it, which is what the window used to draw.
+@Suite("A pushed message's blocks")
+struct PushedBlocksTests {
+    private func post(text: String, html: String) -> StreamEvent.Post {
+        StreamEvent.Post(
+            chat: "19:a@thread.v2", id: "1700000000000", from: "Ada Fenwick",
+            fromMRI: "8:orgid:u1", at: Date(), text: text, html: html
+        )
+    }
+
+    @Test("a quoted reply keeps its quote")
+    func rendersTheQuote() throws {
+        // The shape Teams pushes: the quoted author and their line inside the
+        // blockquote, the reply after it.
+        let html = """
+        <blockquote itemscope itemtype="http://schema.skype.com/Reply" itemid="1893508226988">\
+        <strong itemprop="mri" itemid="8:orgid:22222222-2222-4222-8222-222222222222">\
+        Cleo Wexford</strong><span itemprop="time" itemid="1893508226988"></span>\
+        <p itemprop="preview">Can we switch glossary at any time?</p></blockquote>\
+        <p>yes, it is independent</p>
+        """
+
+        let blocks = Conversation.blocks(of: post(text: "Cleo WexfordCan we", html: html))
+
+        guard case .quote(let author, let quoted) = blocks.first?.kind else {
+            Issue.record("first block is not a quote")
+            return
+        }
+        #expect(author == "Cleo Wexford")
+        #expect(quoted.first?.kind == .paragraph([.plain("Can we switch glossary at any time?")]))
+        #expect(blocks.count == 2)
+    }
+
+    /// A CLI older than 0.6.0 sends no HTML, and the plain text is all there is.
+    @Test("a message with no HTML falls back to its text")
+    func fallsBackToText() {
+        let blocks = Conversation.blocks(of: post(text: "hello you", html: ""))
+
+        #expect(blocks.map(\.kind) == [.paragraph([.plain("hello you")])])
+    }
+}

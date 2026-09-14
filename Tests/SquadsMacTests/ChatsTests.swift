@@ -13,9 +13,8 @@ struct ChatsTests {
     func openStaysRead() {
         // What the service still says, because the receipt has not landed yet.
         let fetched = [chat("a", unread: true), chat("b", unread: false)]
-        let shown = [chat("a", unread: false), chat("b", unread: false)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: "a", unreceipted: false)
+        let list = Chats.reconciled(fetched, keeping: [], open: "a", unreceipted: false)
 
         #expect(list.first { $0.id == "a" }?.unread == false)
     }
@@ -23,9 +22,8 @@ struct ChatsTests {
     @Test("a chat nobody opened keeps the unread the service reports")
     func othersKeepTheirBadge() {
         let fetched = [chat("a", unread: false), chat("b", unread: true)]
-        let shown = [chat("a", unread: false), chat("b", unread: false)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: "a", unreceipted: false)
+        let list = Chats.reconciled(fetched, keeping: [], open: "a", unreceipted: false)
 
         #expect(list.first { $0.id == "b" }?.unread == true)
     }
@@ -33,9 +31,8 @@ struct ChatsTests {
     @Test("a receipt that failed lets the badge come back")
     func failedReceiptShows() {
         let fetched = [chat("a", unread: true)]
-        let shown = [chat("a", unread: false)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: "a", unreceipted: true)
+        let list = Chats.reconciled(fetched, keeping: [], open: "a", unreceipted: true)
 
         #expect(list.first { $0.id == "a" }?.unread == true)
     }
@@ -44,9 +41,8 @@ struct ChatsTests {
     func failedReceiptFollowsTheService() {
         // Telling Teams failed, but something else marked it read since.
         let fetched = [chat("a", unread: false)]
-        let shown = [chat("a", unread: false)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: "a", unreceipted: true)
+        let list = Chats.reconciled(fetched, keeping: [], open: "a", unreceipted: true)
 
         #expect(list.first { $0.id == "a" }?.unread == false)
     }
@@ -56,9 +52,8 @@ struct ChatsTests {
         // A message arrived while the list was in flight, so it is not in what
         // came back.
         let fetched = [chat("a", unread: false), chat("b", unread: false)]
-        let shown = [chat("a", unread: false), chat("b", unread: true)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: "a", unreceipted: false)
+        let list = Chats.reconciled(fetched, keeping: ["b"], open: "a", unreceipted: false)
 
         #expect(list.first { $0.id == "b" }?.unread == true)
     }
@@ -66,11 +61,78 @@ struct ChatsTests {
     @Test("with nothing open the service is taken at its word")
     func nothingOpen() {
         let fetched = [chat("a", unread: true), chat("b", unread: false)]
-        let shown = [chat("a", unread: false), chat("b", unread: false)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: nil, unreceipted: false)
+        let list = Chats.reconciled(fetched, keeping: [], open: nil, unreceipted: false)
 
         #expect(list.map(\.unread) == [true, false])
+    }
+
+    /// The badge used to be kept for as long as the window was open, so a chat
+    /// read on a phone stayed unread here until the app was relaunched.
+    @Test("a chat read on another device loses its badge on the next fetch")
+    func readElsewhereClears() {
+        // Marked unread here by a push message, then read on the phone.
+        let fetched = [chat("a", unread: false)]
+
+        let list = Chats.reconciled(fetched, keeping: [], open: nil, unreceipted: false)
+
+        #expect(list.first { $0.id == "a" }?.unread == false)
+    }
+}
+
+/// The push stream's side of unread: what your own read marker moving does.
+@Suite("Unread from the push stream")
+@MainActor
+struct ChatsApplyTests {
+    private let me = "8:orgid:11111111-1111-4111-8111-111111111111"
+    private let them = "8:orgid:22222222-2222-4222-8222-222222222222"
+
+    private func list(unread: Bool) -> Chats {
+        let chats = Chats(showing: [
+            Chat(id: "a", title: "a", members: 2, kind: "chat", unread: unread, people: []),
+        ])
+        chats.me = me
+        return chats
+    }
+
+    /// The bug this fixes: the badge stayed until the app was relaunched.
+    @Test("reading the chat on another device clears the badge")
+    func ownReadClears() {
+        let chats = list(unread: true)
+
+        chats.apply(.unread(chat: "a", unread: false))
+
+        #expect(chats.all.first?.unread == false)
+    }
+
+    @Test("a message you have not read raises the badge")
+    func unreadRaises() {
+        let chats = list(unread: false)
+
+        chats.apply(.unread(chat: "a", unread: true))
+
+        #expect(chats.all.first?.unread == true)
+    }
+
+    /// You are looking at it, and the receipt for it may still be in flight.
+    @Test("the chat on screen never takes a badge")
+    func openStaysClear() {
+        let chats = list(unread: false)
+        chats.open = "a"
+
+        chats.apply(.unread(chat: "a", unread: true))
+
+        #expect(chats.all.first?.unread == false)
+    }
+
+    /// A group chat would lose its badge the moment anyone else looked at it.
+    @Test("a colleague moving their own marker leaves the badge alone")
+    func theirReadKeepsIt() {
+        let chats = list(unread: true)
+
+        chats.apply(.read(chat: "a", by: them))
+
+        #expect(chats.all.first?.unread == true)
     }
 }
 
@@ -167,11 +229,10 @@ struct ChatsCacheTests {
     /// were news. The fetch is the only thing that may light one up.
     @Test("a fetch over a restored list is taken at its word")
     func restoredDefersToTheFetch() {
-        let shown = Chats.restored([chat("a", unread: true), chat("b", unread: true)]
-            .map(ChatsCache.Row.init))
+        // Restored rows carry no unread, so nothing here is fresh.
         let fetched = [chat("a", unread: false), chat("b", unread: true)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: nil, unreceipted: false)
+        let list = Chats.reconciled(fetched, keeping: [], open: nil, unreceipted: false)
 
         #expect(list.map(\.unread) == [false, true])
     }
@@ -180,13 +241,11 @@ struct ChatsCacheTests {
     /// and the fetch is not a snapshot, and must survive.
     @Test("a message arriving on a restored row still holds its badge")
     func liveUnreadSurvivesTheFetch() {
-        var shown = Chats.restored([chat("a", unread: false)].map(ChatsCache.Row.init))
-        // What `apply` does when the push stream delivers one.
-        shown[0].unread = true
-        // The fetch was already in flight, so it knows nothing about it.
+        // The fetch was already in flight when `apply` marked it, so it knows
+        // nothing about the message.
         let fetched = [chat("a", unread: false)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: nil, unreceipted: false)
+        let list = Chats.reconciled(fetched, keeping: ["a"], open: nil, unreceipted: false)
 
         #expect(list.first?.unread == true)
     }
@@ -195,10 +254,9 @@ struct ChatsCacheTests {
     /// The service still says unread when it does, and must not be believed.
     @Test("a restored chat opened before the fetch does not come back unread")
     func openedFromCache() {
-        let shown = Chats.restored([chat("a", unread: false)].map(ChatsCache.Row.init))
         let fetched = [chat("a", unread: true)]
 
-        let list = Chats.reconciled(fetched, with: shown, open: "a", unreceipted: false)
+        let list = Chats.reconciled(fetched, keeping: [], open: "a", unreceipted: false)
 
         #expect(list.first?.unread == false)
     }

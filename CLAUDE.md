@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 117 tests, swift-testing (not XCTest)
+swift test                       # 129 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -14,9 +14,10 @@ swift test --filter <name>       # one test or one suite, by name
 `build.sh` embeds the CLI in the bundle, so the app cannot fall back to an
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events` and
-`--include-self` flags the app depends on, or one older than squads-cli 0.5.0,
-which is where `auth login --format json` starts printing the device code the
-sign-in screen reads. To package a branch build instead:
+`--include-self` flags the app depends on, or one older than squads-cli 0.6.0,
+which is where `auth login --format json` prints the device code the sign-in
+screen reads, and where the watch stream carries the `unread` event and
+`content_html`. To package a branch build instead:
 
 ```sh
 SQUADS_CLI_BIN=/path/to/squads-cli/target/release/squads-cli ./build.sh
@@ -73,10 +74,22 @@ saying the token is stored. An expired refresh token does not say
 "Not authenticated" — it says `invalid_grant` from Microsoft — and
 `CLI.saysSignedOut` has to know both or the window paints a 400 body at you.
 
+**Only one event on the stream speaks for you.** `unread` carries your own read
+marker, from the frame Teams sends about the conversation. A `read` event is a
+colleague moving theirs, and acting on one would wipe a group chat's badge the
+moment anyone looked. `Chats.apply` keeps them apart.
+
 **Three sources disagree about unread.** The service only counts what its own
 clients have seen, the disk cache cannot know anything current, and the chat on
 screen is ahead of the receipt just sent. `Chats.reconciled` is where that is
-settled; read its comment before touching it.
+settled; read its comment before touching it. It keeps a badge only while the
+fetch that would clear it was already in flight — anything older defers to the
+service, which is what lets a chat read on your phone stop being unread here.
+
+**A live message is drawn from its HTML, not its text.** The stream carries both:
+`content` is flattened for a terminal, and flattening runs a quoted reply's
+author into the line below it. `Conversation.blocks(of:)` prefers `content_html`
+so a pushed message renders exactly like a fetched one.
 
 **Caches are real files in `~/Library/Caches`** — `squads-mac-chats.json` and
 `squads-mac-avatars/`. Never run the app against a fake CLI with the real `HOME`:

@@ -29,9 +29,10 @@ if [ -x "$CLI" ]; then
             exit 1
         fi
     done
-    # The sign-in screen drives `auth login --format json`, which no flag shows:
-    # an older CLI takes the flag and prints a paragraph at the window instead.
-    NEED=0.5.0
+    # Two things no flag shows: the sign-in screen drives
+    # `auth login --format json`, and the chat list follows the `unread` event.
+    # An older CLI takes the flag and prints a paragraph at the window instead.
+    NEED=0.6.0
     HAVE="$("$CLI" --version 2>/dev/null | awk '{print $2}')"
     if [ "$(printf '%s\n%s\n' "$NEED" "$HAVE" | sort -V | head -1)" != "$NEED" ]; then
         echo "error: $CLI is $HAVE — the sign-in screen needs $NEED or later" >&2

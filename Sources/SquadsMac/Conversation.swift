@@ -327,7 +327,7 @@ final class Conversation: ObservableObject {
         case .typing(_, let from):
             typing = from.isEmpty ? "Someone" : from
             typingUntil = Date().addingTimeInterval(Self.typingLifetime)
-        case .read, .loss, .presence:
+        case .read, .unread, .loss, .presence:
             break
         }
     }
@@ -367,7 +367,7 @@ final class Conversation: ObservableObject {
             author: post.from,
             authorMRI: post.fromMRI,
             at: post.at,
-            blocks: HTMLText.plain(post.text),
+            blocks: blocks(of: post),
             mine: mine
         )])
     }
@@ -384,11 +384,18 @@ final class Conversation: ObservableObject {
     private func update(_ post: StreamEvent.Post) {
         guard let at = messages.firstIndex(where: { $0.id == post.id }) else { return }
         if Self.rewrites(post.text, of: messages[at]) {
-            messages[at].blocks = HTMLText.plain(post.text)
+            messages[at].blocks = Self.blocks(of: post)
             messages[at].edited = true
             if let chat { keep(messages, for: chat) }
         }
         refreshReactions(of: post.id)
+    }
+
+    /// What a pushed message draws as. The HTML is the same shape a fetched
+    /// message carries, so a quoted reply renders the same on both paths; the
+    /// flattened text runs the quote's author into the line below it.
+    nonisolated static func blocks(of post: StreamEvent.Post) -> [HTMLBlock] {
+        post.html.isEmpty ? HTMLText.plain(post.text) : HTMLText.render(post.html)
     }
 
     /// Whether an update's text is a new version of the message, rather than
