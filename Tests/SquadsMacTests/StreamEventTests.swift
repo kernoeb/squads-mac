@@ -86,28 +86,33 @@ struct StreamEventTests {
     }
 
     /// Without the reader, a read on your phone cannot be told from a
-    /// colleague reading a group chat, and the badge has to stay put.
-    @Test("a read marker says who moved it")
+    /// colleague reading a group chat, and the badge has to stay put. Without
+    /// the horizon, nothing can say which message they got to.
+    @Test("a read marker says who moved it and how far")
     func decodesTheReader() throws {
         let line = try #require(lines.first { $0.contains("\"event\":\"read\"") })
-        guard case .read(_, let by) = try #require(StreamEvent.decode(line)) else {
+        guard case .read(_, let by, let upTo) = try #require(StreamEvent.decode(line)) else {
             Issue.record("not a read")
             return
         }
         #expect(by == "8:orgid:33333333-3333-4333-8333-333333333333")
+        #expect(upTo == 1_893_509_360_719)
     }
 
-    /// A CLI older than 0.6.0 sends none, and an empty one must never match
-    /// your own MRI.
+    /// A CLI older than 0.6.0 sends no reader and one older than 0.7.0 no
+    /// horizon. An empty reader must never match your own MRI, and a missing
+    /// horizon must read as zero rather than marking everything read.
     @Test("a read marker naming nobody still decodes")
     func decodesAnAnonymousReader() throws {
         let line = #"{"event":"read","chat_id":"19:a@thread.v2","source":"push"}"#
-        guard case .read(let chat, let by) = try #require(StreamEvent.decode(line)) else {
+        guard case .read(let chat, let by, let upTo) = try #require(StreamEvent.decode(line))
+        else {
             Issue.record("not a read")
             return
         }
         #expect(chat == "19:a@thread.v2")
         #expect(by.isEmpty)
+        #expect(upTo == 0)
     }
 
     /// The event the unread badge follows. Your own read marker, not anyone

@@ -448,3 +448,117 @@ struct PushedBlocksTests {
         #expect(blocks.map(\.kind) == [.paragraph([.plain("hello you")])])
     }
 }
+
+/// Whether a message you sent has been read, which Teams shows as a small eye.
+@Suite("Read receipts")
+struct ReceiptTests {
+    /// A message id is the compose time in milliseconds, and so is the marker.
+    private static let start: Int64 = 1_893_509_360_000
+
+    private func thread(_ count: Int, mine: Set<Int>) -> [Message] {
+        (0..<count).map { n in
+            Message(
+                id: String(Self.start + Int64(n) * 1000),
+                author: mine.contains(n) ? "You" : "Ada Fenwick",
+                authorMRI: "8:orgid:11111111-1111-4111-8111-111111111111",
+                at: Date(timeIntervalSince1970: TimeInterval(Self.start / 1000 + Int64(n))),
+                blocks: HTMLText.plain("line \(n)"),
+                mine: mine.contains(n)
+            )
+        }
+    }
+
+    @Test("the eye sits on the newest message of yours they have read")
+    func newestRead() {
+        let messages = thread(5, mine: [1, 3])
+        let upTo = Self.start + 3500
+
+        #expect(Conversation.receipted(in: messages, readUpTo: upTo) == messages[3].id)
+    }
+
+    /// Everything behind the marker has been read, but a column of eyes says no
+    /// more than one does.
+    @Test("only one message carries it")
+    func onlyTheNewest() {
+        let messages = thread(5, mine: [1, 3])
+        let upTo = Self.start + 4000
+
+        let marked = messages.filter {
+            Conversation.receipted(in: messages, readUpTo: upTo) == $0.id
+        }
+        #expect(marked.count == 1)
+        #expect(marked.first?.id == messages[3].id)
+    }
+
+    /// You sent another one after they looked. The eye stays where they got to
+    /// rather than moving forward over a message they have not seen.
+    @Test("a message sent after the marker takes no eye")
+    func staysBehindTheMarker() {
+        let messages = thread(5, mine: [1, 3])
+        let upTo = Self.start + 2000
+
+        #expect(Conversation.receipted(in: messages, readUpTo: upTo) == messages[1].id)
+    }
+
+    @Test("their own messages never take one")
+    func onlyYours() {
+        let messages = thread(3, mine: [])
+
+        #expect(Conversation.receipted(in: messages, readUpTo: Self.start + 9000) == nil)
+    }
+
+    /// Nobody has read anything, or the chat is a group, or the fetch failed.
+    /// All three arrive as zero and must draw nothing.
+    @Test("no marker means no eye")
+    func nothingWithoutAMarker() {
+        let messages = thread(3, mine: [0, 1, 2])
+
+        #expect(Conversation.receipted(in: messages, readUpTo: 0) == nil)
+        #expect(Conversation.receipted(in: [], readUpTo: Self.start) == nil)
+    }
+
+    /// Teams has used other id shapes, and one that is not a number cannot be
+    /// placed against the marker. Claiming it read would be a guess.
+    @Test("a message id that is not a number is never claimed read")
+    func unplaceableID() {
+        var messages = thread(1, mine: [0])
+        messages.append(
+            Message(
+                id: "not-a-number",
+                author: "You",
+                authorMRI: "8:orgid:11111111-1111-4111-8111-111111111111",
+                at: Date(),
+                blocks: HTMLText.plain("odd"),
+                mine: true
+            )
+        )
+
+        #expect(Conversation.receipted(in: messages, readUpTo: Self.start + 9000)
+            == messages[0].id)
+    }
+
+    @Test("the marker is the furthest anyone but you has got")
+    func furthestReader() {
+        let me = "8:orgid:99999999-9999-4999-8999-999999999999"
+        let rows = [
+            Conversation.Receipt(mri: me, read_upto: String(Self.start + 9000)),
+            Conversation.Receipt(mri: "8:orgid:1", read_upto: String(Self.start + 2000)),
+            Conversation.Receipt(mri: "8:orgid:2", read_upto: String(Self.start + 5000)),
+        ]
+
+        #expect(Conversation.horizon(rows, me: me) == Self.start + 5000)
+    }
+
+    /// A chat nobody else has opened, and one where Teams sent a marker it
+    /// could not parse. Both have to read as nothing.
+    @Test("a chat with only your own marker reads as unread")
+    func onlyYourOwn() {
+        let me = "8:orgid:99999999-9999-4999-8999-999999999999"
+
+        #expect(Conversation.horizon(
+            [Conversation.Receipt(mri: me, read_upto: String(Self.start))], me: me) == 0)
+        #expect(Conversation.horizon([], me: me) == 0)
+        #expect(Conversation.horizon(
+            [Conversation.Receipt(mri: "8:orgid:1", read_upto: "")], me: me) == 0)
+    }
+}

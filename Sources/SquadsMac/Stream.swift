@@ -10,8 +10,9 @@ enum StreamEvent: Sendable, Equatable {
     case messageUpdate(Post)
     case typing(chat: String, from: String)
     /// Someone moved their read marker. `by` is the MRI of whoever did, which
-    /// is what tells your own read on another device from a colleague's.
-    case read(chat: String, by: String)
+    /// is what tells your own read on another device from a colleague's, and
+    /// `upTo` is the newest message id they have now seen.
+    case read(chat: String, by: String, upTo: Int64)
     /// Your own read state for a chat changed, on this device or another.
     /// The only event on the stream that speaks for you.
     case unread(chat: String, unread: Bool)
@@ -35,7 +36,7 @@ enum StreamEvent: Sendable, Equatable {
     var chat: String? {
         switch self {
         case .message(let post), .messageUpdate(let post): return post.chat
-        case .typing(let chat, _), .read(let chat, _), .unread(let chat, _): return chat
+        case .typing(let chat, _), .read(let chat, _, _), .unread(let chat, _): return chat
         case .loss, .presence: return nil
         }
     }
@@ -57,7 +58,13 @@ enum StreamEvent: Sendable, Equatable {
             return .typing(chat: chat, from: raw.from ?? "")
         case "read":
             guard let chat = raw.chat_id else { return nil }
-            return .read(chat: chat, by: raw.from_mri ?? "")
+            // Zero from a CLI older than 0.7.0, and from a frame Teams sent
+            // with no horizon in it. Both mean "they read something".
+            return .read(
+                chat: chat,
+                by: raw.from_mri ?? "",
+                upTo: raw.read_upto.flatMap(Int64.init) ?? 0
+            )
         case "unread":
             guard let chat = raw.chat_id, let unread = raw.unread else { return nil }
             return .unread(chat: chat, unread: unread)
@@ -96,6 +103,7 @@ enum StreamEvent: Sendable, Equatable {
         let content: String?
         let content_html: String?
         let unread: Bool?
+        let read_upto: String?
         let time: String?
         let user_id: String?
         let availability: String?

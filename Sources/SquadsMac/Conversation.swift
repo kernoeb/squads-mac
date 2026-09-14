@@ -174,6 +174,16 @@ final class Conversation: ObservableObject {
     }
 
     @Published private(set) var chat: Chat.ID?
+
+    /// The newest message of yours the other person has read, as a message id.
+    /// Zero when nobody has read anything, when the chat is not a direct one,
+    /// or when Teams would not say.
+    @Published private(set) var readUpTo: Int64 = 0
+
+    /// Whether the chat on screen has exactly one other person in it. A group
+    /// has a marker per member, and one of them being ahead is not "read".
+    var direct = false
+
     var me: String?
     /// Shown as the author of a message that has not come back yet.
     var myName = ""
@@ -201,6 +211,7 @@ final class Conversation: ObservableObject {
         let began = ContinuousClock.now
         self.chat = chat
         typing = nil
+        readUpTo = 0
         // Painted at once from what was read before. The fetch below corrects it.
         show(cache[chat] ?? [])
         Timing.note(
@@ -221,6 +232,9 @@ final class Conversation: ObservableObject {
         defer { if token == generation { loading = false } }
 
         let mine = me
+        // Alongside the messages rather than after them: it is a second
+        // process, and nothing on screen waits for it.
+        async let receipts = Self.receipts(chat, me: mine, direct: direct)
         do {
             let read = try await Self.read(chat, me: mine)
             guard token == generation else { return }
@@ -233,6 +247,48 @@ final class Conversation: ObservableObject {
             guard token == generation else { return }
             self.error = error.localizedDescription
         }
+        let upto = await receipts
+        // Never backwards: a live event can land while this was in flight, and
+        // it is the newer of the two.
+        if token == generation, upto > readUpTo { readUpTo = upto }
+    }
+
+    /// How far the other person has read. Off the main actor: a process.
+    ///
+    /// Zero for anything that goes wrong, so a failure shows no eye rather than
+    /// claiming a message was read.
+    private nonisolated static func receipts(
+        _ chat: Chat.ID, me: String?, direct: Bool
+    ) async -> Int64 {
+        guard direct, let me, !me.isEmpty else { return 0 }
+        guard let rows = try? await CLI.json([Receipt].self, ["chats", "receipts", chat]) else {
+            return 0
+        }
+        return horizon(rows, me: me)
+    }
+
+    /// One member's read marker, as `chats receipts` prints it.
+    struct Receipt: Decodable, Sendable {
+        let mri: String
+        let read_upto: String
+    }
+
+    /// How far everyone but you has read. The furthest, so a chat you have
+    /// muted and a bot that never reads cannot hold the marker back.
+    nonisolated static func horizon(_ rows: [Receipt], me: String) -> Int64 {
+        rows.filter { $0.mri != me }.compactMap { Int64($0.read_upto) }.max() ?? 0
+    }
+
+    /// The newest message of yours that is behind the other person's marker.
+    ///
+    /// Only that one carries the eye. Teams marks how far someone got, not
+    /// every message behind it, and a column of eyes would say no more.
+    nonisolated static func receipted(in messages: [Message], readUpTo: Int64) -> Message.ID? {
+        guard readUpTo > 0 else { return nil }
+        // A message id is the compose time in milliseconds, and so is the
+        // marker. An id that is not a number cannot be placed, so it is not
+        // claimed as read.
+        return messages.last { $0.mine && (Int64($0.id) ?? .max) <= readUpTo }?.id
     }
 
     /// What to show once a fetch lands, given what is already on screen.
@@ -327,7 +383,12 @@ final class Conversation: ObservableObject {
         case .typing(_, let from):
             typing = from.isEmpty ? "Someone" : from
             typingUntil = Date().addingTimeInterval(Self.typingLifetime)
-        case .read, .unread, .loss, .presence:
+        case .read(_, let by, let upTo):
+            // Only someone else's marker. Your own moving on another device
+            // says nothing about whether they have seen your message.
+            guard direct, by != me, upTo > readUpTo else { break }
+            readUpTo = upTo
+        case .unread, .loss, .presence:
             break
         }
     }

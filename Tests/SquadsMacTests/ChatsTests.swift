@@ -130,7 +130,7 @@ struct ChatsApplyTests {
     func theirReadKeepsIt() {
         let chats = list(unread: true)
 
-        chats.apply(.read(chat: "a", by: them))
+        chats.apply(.read(chat: "a", by: them, upTo: 1_893_509_360_719))
 
         #expect(chats.all.first?.unread == true)
     }

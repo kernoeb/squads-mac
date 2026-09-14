@@ -226,6 +226,7 @@ private struct ConversationView: View {
         // Built once for the whole list: inside the loop it would be rebuilt
         // for every message.
         let names = model.names
+        let receipted = Conversation.receipted(in: model.messages, readUpTo: model.readUpTo)
         return ScrollViewReader { scroll in
             ScrollView {
                 // Lazy, which only works because the watcher below ignores a
@@ -250,6 +251,7 @@ private struct ConversationView: View {
                             message: message,
                             heads: Message.heads(message, after: index > 0 ? model.messages[index - 1] : nil),
                             theme: theme,
+                            receipted: message.id == receipted,
                             downloads: model.downloads,
                             names: names,
                             reveal: { file in Task { await model.reveal(file) } },
@@ -523,12 +525,15 @@ private struct MessageView: View, Equatable {
             && lhs.heads == rhs.heads
             && lhs.theme == rhs.theme
             && lhs.names == rhs.names
+            && lhs.receipted == rhs.receipted
             && lhs.message.files.allSatisfy { lhs.downloads[$0.id] == rhs.downloads[$0.id] }
     }
 
     let message: Message
     let heads: Bool
     let theme: Theme
+    /// Whether this is the newest message of yours the other person has read.
+    let receipted: Bool
     let downloads: [Attachment.ID: Conversation.Download]
     /// Names for the MRIs on the reactions, so a chip can say who.
     let names: [String: String]
@@ -565,6 +570,13 @@ private struct MessageView: View, Equatable {
                             theme: theme,
                             toggle: react
                         )
+                    }
+                    if receipted {
+                        Image(systemName: "eye.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(theme.dim)
+                            .help("Read")
+                            .padding(.top, 1)
                     }
                 }
             }
