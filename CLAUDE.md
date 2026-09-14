@@ -74,6 +74,12 @@ saying the token is stored. An expired refresh token does not say
 "Not authenticated" — it says `invalid_grant` from Microsoft — and
 `CLI.saysSignedOut` has to know both or the window paints a 400 body at you.
 
+**The socket announces a backlog every time it connects.** Three
+`message_loss` lines land within a second of the watch starting, and answering
+them with a resync ran a second `chats list` over the one the launch had
+already started — the window said "resync" for as long as that took, over
+nothing. `Session` ignores a loss until the launch fetch has landed.
+
 **Only one event on the stream speaks for you.** `unread` carries your own read
 marker, from the frame Teams sends about the conversation. A `read` event is a
 colleague moving theirs, and acting on one would wipe a group chat's badge the

@@ -25,6 +25,9 @@ final class Session: ObservableObject {
     private var sink: AnyCancellable?
     private var started = false
     private var resyncing = false
+    /// Whether the chat list this launch fetched has landed. Until it has,
+    /// there is nothing on screen a resync could correct.
+    private var loaded = false
 
     func begin() async {
         guard !started else { return }
@@ -57,6 +60,8 @@ final class Session: ObservableObject {
         // answers the sign-in question too. No separate `auth status` round trip.
         if signedOut() { return }
 
+        loaded = true
+
         // Now the list is on screen and `me` is known, read the top of it in
         // the background so the first chat opened is already there.
         conversation.prefetch(chats.all.map(\.id))
@@ -79,6 +84,7 @@ final class Session: ObservableObject {
     func resume() async {
         state = .ready
         started = false
+        loaded = false
         chats.forget()
         await begin()
     }
@@ -110,7 +116,17 @@ final class Session: ObservableObject {
             chats.apply(event)
             conversation.apply(event)
             // The socket dropped events, so what is on screen may have holes.
-            if case .loss = event { Task { await self.resync() } }
+            // Except at startup: the socket reports its backlog as soon as it
+            // connects, and the list this launch is already fetching covers it.
+            // Answering that with a second fetch left the window saying
+            // "resync" for as long as one takes, over nothing.
+            if case .loss = event {
+                if loaded {
+                    Task { await self.resync() }
+                } else {
+                    stream.clearLoss()
+                }
+            }
         }
     }
 
