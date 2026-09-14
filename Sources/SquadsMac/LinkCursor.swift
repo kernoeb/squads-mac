@@ -25,16 +25,17 @@ struct LinkCursor: ViewModifier {
             .background {
                 GeometryReader { proxy in
                     Color.clear
-                        .onAppear { text.measure(at: proxy.size.width, runs: runs, size: size) }
-                        .onChange(of: proxy.size.width) { _, width in
-                            text.measure(at: width, runs: runs, size: size)
-                        }
+                        .onAppear { text.width = proxy.size.width }
+                        .onChange(of: proxy.size.width) { _, width in text.width = width }
                 }
             }
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let point):
-                    text.pointer(at: point)
+                    // The runs come from the closure, which SwiftUI rebuilds
+                    // with the row: a row the list recycled for another message
+                    // would otherwise be felt through the old one's links.
+                    text.pointer(at: point, runs: runs, size: size)
                 case .ended:
                     text.left()
                 @unknown default:
@@ -47,34 +48,65 @@ struct LinkCursor: ViewModifier {
     /// One paragraph's link rectangles, and whether the hand is currently ours.
     @MainActor
     final class Measured {
+        /// What the rectangles below were worked out from. All three move: the
+        /// window is resized, a message is edited, and a row is handed to
+        /// another message when the list recycles it.
         private var rects: [NSRect] = []
-        private var width: CGFloat = -1
-        /// Pushed, so leaving restores whatever the cursor was before — an
-        /// I-beam over selectable text, most of the time.
-        private var pushed = false
+        private var runs: [Inline] = []
+        private var size: CGFloat = 0
+        private var measuredFor: CGFloat = -1
+        /// What this line last asked for. Selectable text sets an I-beam from
+        /// the same mouse event, so the two are in a race and the last one to
+        /// run wins.
+        private enum Want { case nothing, hand, text }
+        private var want = Want.nothing
 
-        func measure(at width: CGFloat, runs: [Inline], size: CGFloat) {
-            guard width != self.width else { return }
-            self.width = width
+        /// Set by the layout, read when the pointer arrives.
+        var width: CGFloat = 0
+
+        /// What the pointer is compared against. Read by the tests: the cache
+        /// going stale is what this whole class gets wrong when it is wrong.
+        var rectsForTesting: [NSRect] { rects }
+
+        func measure(runs: [Inline], size: CGFloat) {
+            guard width != measuredFor || runs != self.runs || size != self.size else { return }
+            measuredFor = width
+            self.runs = runs
+            self.size = size
             rects = LinkCursor.rects(runs, size: size, width: width)
         }
 
-        func pointer(at point: CGPoint) {
-            let over = rects.contains { $0.contains(point) }
-            guard over != pushed else { return }
-            pushed = over
-            if over {
-                NSCursor.pointingHand.push()
-            } else {
-                NSCursor.pop()
-            }
+        func pointer(at point: CGPoint, runs: [Inline], size: CGFloat) {
+            measure(runs: runs, size: size)
+            ask(rects.contains { $0.contains(point) } ? .hand : .text)
         }
 
-        /// The pointer left, or the row did. Either way the hand goes back.
+        /// The pointer left this line, or the row did.
         func left() {
-            guard pushed else { return }
-            pushed = false
-            NSCursor.pop()
+            guard want != .nothing else { return }
+            want = .nothing
+            NSCursor.arrow.set()
+        }
+
+        private func ask(_ wanted: Want) {
+            want = wanted
+            switch wanted {
+            case .hand:
+                NSCursor.pointingHand.set()
+                // Setting it once is not enough. Selectable text sets its
+                // I-beam while handling the same event, and the line the
+                // pointer just left sets an arrow, both after this. Asking
+                // again once the event is done is what makes this the last
+                // word.
+                Task { @MainActor in
+                    guard self.want == .hand else { return }
+                    NSCursor.pointingHand.set()
+                }
+            case .text:
+                NSCursor.iBeam.set()
+            case .nothing:
+                NSCursor.arrow.set()
+            }
         }
     }
 

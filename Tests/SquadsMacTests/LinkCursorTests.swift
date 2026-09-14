@@ -65,3 +65,62 @@ struct LinkCursorTests {
         #expect(rect.width < whole.width)
     }
 }
+/// The rectangles are cached, and the cache is what went wrong first: a row
+/// the lazy list handed to another message kept the old one's links.
+@Suite("Link cursor cache")
+@MainActor
+struct LinkCursorCacheTests {
+    private let link = Inline.link("https://example.com", "https://example.com")
+
+    private func measured(_ runs: [Inline], width: CGFloat = 400) -> LinkCursor.Measured {
+        let measured = LinkCursor.Measured()
+        measured.width = width
+        measured.measure(runs: runs, size: 13.5)
+        return measured
+    }
+
+    @Test("a row handed another message measures it again")
+    func recycledRow() {
+        let measured = measured([.plain("a link at the start: "), link])
+        let first = measured.rectsForTesting
+
+        measured.measure(runs: [link, .plain(" and nothing after")], size: 13.5)
+
+        #expect(measured.rectsForTesting != first)
+    }
+
+    /// An edit rewrites the blocks of a message already on screen.
+    @Test("a message edited under the pointer measures again")
+    func editedMessage() {
+        let measured = measured([link])
+        let before = measured.rectsForTesting
+
+        measured.measure(runs: [.plain("no link any more")], size: 13.5)
+
+        #expect(before.isEmpty == false)
+        #expect(measured.rectsForTesting.isEmpty)
+    }
+
+    @Test("the same message at the same width is not measured twice")
+    func stableRow() {
+        let runs: [Inline] = [.plain("read "), link]
+        let measured = measured(runs)
+        let first = measured.rectsForTesting
+
+        measured.measure(runs: runs, size: 13.5)
+
+        #expect(measured.rectsForTesting == first)
+    }
+
+    @Test("a resized window measures again")
+    func resized() {
+        let runs: [Inline] = [.plain("read "), link]
+        let measured = measured(runs, width: 400)
+        let wide = measured.rectsForTesting
+
+        measured.width = 120
+        measured.measure(runs: runs, size: 13.5)
+
+        #expect(measured.rectsForTesting != wide)
+    }
+}

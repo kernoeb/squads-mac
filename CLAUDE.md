@@ -78,9 +78,14 @@ saying the token is stored. An expired refresh token does not say
 update by hit testing, so a view that returns nil from `hitTest` is never asked,
 and one that does not take the clicks and the selection with it. `LinkCursor`
 therefore measures rather than intercepts: it lays the runs out again with
-TextKit and compares the pointer against the rectangles in
-`onContinuousHover`. It changes no SwiftUI state on a mouse move, because that
-would lay out the whole message list for every one.
+TextKit — which agrees with SwiftUI to the pixel — and compares the pointer
+against the rectangles in `onContinuousHover`. It changes no SwiftUI state on a
+mouse move, because that would lay out the whole message list for every one.
+
+**Whoever sets the cursor last wins, and selectable text sets an I-beam.** Both
+run off the same mouse event, so asking once left the hand showing about one
+time in three. `LinkCursor` asks again on the next turn of the run loop, which
+is also what beats the arrow from the line the pointer has just left.
 
 **The socket announces a backlog every time it connects.** Three
 `message_loss` lines land within a second of the watch starting, and answering
