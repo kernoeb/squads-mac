@@ -57,4 +57,13 @@ struct CLIOutputTests {
         #expect(CLI.saysSignedOut("Not authenticated. Run 'squads-cli auth login' first."))
         #expect(!CLI.saysSignedOut("Failed to send message: 404 Not Found"))
     }
+
+    /// The refresh token dying reads as a 400 from Microsoft, not as the CLI's
+    /// own wording. Missing it left the window painting the raw body.
+    @Test("an expired refresh token counts as signed out")
+    func readsSignOutFromADeadToken() {
+        let complaint = #"Failed to renew refresh token: 400 Bad Request - {"error":"invalid_grant","error_description":"AADSTS70043: The refresh token has expired"}"#
+        #expect(CLI.saysSignedOut(complaint))
+        #expect(!CLI.saysSignedOut("Failed to renew presence: 503 Service Unavailable"))
+    }
 }

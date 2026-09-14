@@ -20,6 +20,7 @@ final class Session: ObservableObject {
     let stream = Stream()
     let chats = Chats()
     let conversation = Conversation()
+    let signIn = SignIn()
 
     private var sink: AnyCancellable?
     private var started = false
@@ -54,15 +55,32 @@ final class Session: ObservableObject {
 
         // Every command fails the same way without a token, so the chat list
         // answers the sign-in question too. No separate `auth status` round trip.
-        if let failure = chats.error, CLI.saysSignedOut(failure) {
-            state = .signedOut
-            stream.stop()
-            return
-        }
+        if signedOut() { return }
 
         // Now the list is on screen and `me` is known, read the top of it in
         // the background so the first chat opened is already there.
         conversation.prefetch(chats.all.map(\.id))
+    }
+
+    /// Whether the last chat fetch failed for want of a token, and switching
+    /// the window to the sign-in screen if it did. A token dies mid-session as
+    /// readily as between two launches, so every fetch is asked, not only the
+    /// first.
+    @discardableResult
+    private func signedOut() -> Bool {
+        guard let failure = chats.error, CLI.saysSignedOut(failure) else { return false }
+        state = .signedOut
+        stream.stop()
+        return true
+    }
+
+    /// Picks the session back up once a token has been stored. Everything on
+    /// screen was fetched by the account that just went away.
+    func resume() async {
+        state = .ready
+        started = false
+        chats.forget()
+        await begin()
     }
 
     /// Kills the watch child. Called on the way out, where nothing else will.
@@ -128,6 +146,7 @@ final class Session: ObservableObject {
         resyncing = true
         defer { resyncing = false }
         await chats.load()
+        if signedOut() { return }
         await conversation.reload()
         stream.clearLoss()
     }

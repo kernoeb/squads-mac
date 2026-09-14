@@ -198,8 +198,15 @@ enum CLI {
     /// Whether a failed command failed for want of a token. Every command that
     /// needs the account fails with this same line, so the chat list doubles as
     /// the sign-in check and saves a round trip.
+    ///
+    /// The renewal failures are the same answer from an older CLI, or from a
+    /// token that died between the check and the request: `invalid_grant` is
+    /// Microsoft saying the refresh token is finished, whatever the wording
+    /// around it.
     static func saysSignedOut(_ complaint: String) -> Bool {
         complaint.contains("Not authenticated")
+            || complaint.contains("invalid_grant")
+            || complaint.contains("Failed to renew refresh token")
     }
 
     /// The error worth showing. The CLI puts an update banner on stderr on

@@ -67,6 +67,17 @@ final class Chats: ObservableObject {
         }
     }
 
+    /// Drops everything the old token fetched, the snapshot on disk included.
+    /// A new sign-in can be a different account, and the cache carries no note
+    /// of whose chats it holds.
+    func forget() {
+        all = []
+        error = nil
+        open = nil
+        receipts = [:]
+        ChatsCache.forget()
+    }
+
     /// Paints the list the last run left behind, so the window opens on real
     /// rows. Nothing to do on a genuinely first run, where the skeleton is
     /// still the honest answer, nor once a fetch has landed and replaced it.

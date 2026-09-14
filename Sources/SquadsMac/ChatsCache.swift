@@ -44,6 +44,12 @@ enum ChatsCache {
         Task.detached(priority: .background) { write(rows) }
     }
 
+    /// Throws the snapshot away, for a sign-out: the next launch must not
+    /// paint chats the account on it can no longer see.
+    static func forget(file: URL = Self.file) {
+        try? FileManager.default.removeItem(at: file)
+    }
+
     /// Beside the avatars and kept for the same week. Both answer questions
     /// about people that change slowly and cost a round trip to ask again.
     static let file = FileManager.default

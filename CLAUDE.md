@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 112 tests, swift-testing (not XCTest)
+swift test                       # 117 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -14,8 +14,9 @@ swift test --filter <name>       # one test or one suite, by name
 `build.sh` embeds the CLI in the bundle, so the app cannot fall back to an
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events` and
-`--include-self` flags the app depends on. squads-cli 0.4.0 and later have
-them. To package a branch build instead:
+`--include-self` flags the app depends on, or one older than squads-cli 0.5.0,
+which is where `auth login --format json` starts printing the device code the
+sign-in screen reads. To package a branch build instead:
 
 ```sh
 SQUADS_CLI_BIN=/path/to/squads-cli/target/release/squads-cli ./build.sh
@@ -65,6 +66,12 @@ Measure with the frame meter before and after, not with profiler sample shares.
 **A pushed message is timed by its id.** Teams message ids are the compose time
 in epoch milliseconds (`Timestamp.inMessageID`). The `time` field on a watch line
 is when the CLI printed it, so trusting it stamps a replayed backlog with now.
+
+**Signing in is a CLI process the window drives.** `SignIn` runs
+`auth login --format json`, which prints the device code and then the line
+saying the token is stored. An expired refresh token does not say
+"Not authenticated" — it says `invalid_grant` from Microsoft — and
+`CLI.saysSignedOut` has to know both or the window paints a 400 body at you.
 
 **Three sources disagree about unread.** The service only counts what its own
 clients have seen, the disk cache cannot know anything current, and the chat on

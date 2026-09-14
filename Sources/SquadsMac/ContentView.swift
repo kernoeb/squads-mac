@@ -41,13 +41,9 @@ struct ContentView: View {
                 theme: theme
             )
         case .signedOut:
-            Notice(
-                title: "You are not signed in",
-                detail: "Sign in from a terminal. The device-code flow needs a browser, "
-                    + "so this window cannot drive it.",
-                command: "squads-cli auth login",
-                theme: theme
-            )
+            SignInView(model: session.signIn, theme: theme) {
+                Task { await session.resume() }
+            }
         case .ready:
             HStack(spacing: 0) {
                 sidebar
@@ -1146,6 +1142,113 @@ private struct StreamLight: View {
 }
 
 /// The whole window when there is nothing to show yet.
+/// The sign-in screen. Microsoft's device-code flow in three steps: take a
+/// code, paste it in a browser, come back signed in.
+private struct SignInView: View {
+    @ObservedObject var model: SignIn
+    let theme: Theme
+    let signedIn: @MainActor @Sendable () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Sign in to Teams")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(theme.text)
+
+            switch model.step {
+            case .idle:
+                detail("Microsoft asks for a code in your browser, then this window fills itself in.")
+                Action("Sign in with Microsoft", theme: theme) {
+                    model.begin(finished: signedIn)
+                }
+            case .starting:
+                ProgressView().controlSize(.small)
+                detail("Asking Microsoft for a code.")
+            case .waiting(let code):
+                detail("Your browser is opening. Paste this code there, then sign in with "
+                    + "your work account. The code is on your clipboard too.")
+                Text(code.user)
+                    .font(.system(size: 26, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(theme.accent)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background {
+                        RoundedRectangle(cornerRadius: 9).fill(theme.panel.opacity(0.6))
+                    }
+                HStack(spacing: 10) {
+                    Action("Open browser again", theme: theme) { model.openBrowser() }
+                    Action(model.copied ? "Copied" : "Copy code", theme: theme, quiet: true) {
+                        model.copyCode()
+                    }
+                }
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for you to authorise it")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.dim)
+                }
+                Button("Cancel") { model.cancel() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.dim)
+            case .done:
+                ProgressView().controlSize(.small)
+                detail("Signed in. Loading your chats.")
+            case .failed(let why):
+                Text(why)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(hex: 0xE05561))
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: 420)
+                Action("Try again", theme: theme) { model.begin(finished: signedIn) }
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func detail(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(theme.dim)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 420)
+    }
+}
+
+/// The one button shape this window uses: filled for the step to take, outlined
+/// for the one beside it.
+private struct Action: View {
+    let title: String
+    let theme: Theme
+    var quiet = false
+    let act: () -> Void
+
+    init(_ title: String, theme: Theme, quiet: Bool = false, act: @escaping () -> Void) {
+        self.title = title
+        self.theme = theme
+        self.quiet = quiet
+        self.act = act
+    }
+
+    var body: some View {
+        Button(action: act) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(quiet ? theme.text : Color.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background {
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(quiet ? theme.panel.opacity(0.7) : theme.accent)
+                }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct Notice: View {
     let title: String
     let detail: String?
