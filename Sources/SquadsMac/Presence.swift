@@ -109,13 +109,25 @@ final class Presences {
 
     func apply(_ event: StreamEvent) {
         guard case .presence(let user, let availability) = event else { return }
-        guard !user.isEmpty else { return }
-        slot(of: user).availability = .of(availability)
+        // An empty availability is a line missing its field, not a state Teams
+        // reported. Taking it would grey out a dot over what it last said.
+        guard !user.isEmpty, !availability.isEmpty else { return }
+
+        let state = Availability.of(availability)
+        let slot = slot(of: user)
+        // The burst that lands on every connect repeats everyone's state.
+        // Writing back an unchanged one still redraws the row, and a redraw
+        // asks the window for its size, which lays the whole list out.
+        guard slot.availability != state else { return }
+        slot.availability = state
     }
 
     /// Drops everyone. A new sign-in can be a different account, and the watch
     /// it starts subscribes to a different set of people.
     func forget() {
+        // Blanked as well as dropped: a dot still on screen holds its own slot
+        // and would otherwise keep showing the old account's answer.
+        for slot in slots.values { slot.availability = nil }
         slots = [:]
     }
 }
