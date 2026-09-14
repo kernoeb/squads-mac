@@ -29,11 +29,12 @@ if [ -x "$CLI" ]; then
             exit 1
         fi
     done
-    # Three things no flag shows: the sign-in screen drives
-    # `auth login --format json`, the chat list follows the `unread` event, and
-    # the read receipt needs `chats receipts` and `read_upto` on the stream.
+    # Four things no flag shows: the sign-in screen drives
+    # `auth login --format json`, the chat list follows the `unread` event, the
+    # read receipt needs `chats receipts` and `read_upto` on the stream, and
+    # `chats reply` answered 404 for every chat before 0.7.1.
     # An older CLI takes the flag and prints a paragraph at the window instead.
-    NEED=0.7.0
+    NEED=0.7.1
     HAVE="$("$CLI" --version 2>/dev/null | awk '{print $2}')"
     if [ "$(printf '%s\n%s\n' "$NEED" "$HAVE" | sort -V | head -1)" != "$NEED" ]; then
         echo "error: $CLI is $HAVE — the window needs $NEED or later" >&2

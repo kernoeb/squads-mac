@@ -255,7 +255,8 @@ private struct ConversationView: View {
                             downloads: model.downloads,
                             names: names,
                             reveal: { file in Task { await model.reveal(file) } },
-                            react: { key in Task { await model.react(to: message.id, key: key) } }
+                            react: { key in Task { await model.react(to: message.id, key: key) } },
+                            reply: { model.reply(to: message.id) }
                         )
                         .equatable()
                         .id(message.id)
@@ -539,6 +540,7 @@ private struct MessageView: View, Equatable {
     let names: [String: String]
     let reveal: (Attachment) -> Void
     let react: (String) -> Void
+    let reply: () -> Void
 
     @State private var hovered = false
     @State private var picking = false
@@ -583,7 +585,7 @@ private struct MessageView: View, Equatable {
         .background(hovered ? theme.hover : .clear)
         // Overlays, so neither moves a message. A row of its own would push
         // the conversation down every time the pointer crossed it.
-        .overlay(alignment: .topTrailing) { adder }
+        .overlay(alignment: .topTrailing) { actions }
         // Level with the end of the message rather than its top, so the eye
         // reads as belonging to what you wrote.
         .overlay(alignment: .bottomTrailing) { eye }
@@ -614,33 +616,46 @@ private struct MessageView: View, Equatable {
         }
     }
 
-    /// Opens the picker. Only there under the pointer, or while it is open.
+    /// What you can do to a message. Only there under the pointer, or while
+    /// the picker it opened is still up.
     @ViewBuilder
-    private var adder: some View {
+    private var actions: some View {
         if hovered || picking {
-            Button { picking = true } label: {
-                Image(systemName: "face.smiling")
-                    .font(.system(size: 12))
-                    .foregroundStyle(theme.dim)
-                    .padding(4)
-                    .background {
-                        RoundedRectangle(cornerRadius: 6).fill(theme.panel.opacity(0.9))
+            HStack(spacing: 4) {
+                Button(action: reply) {
+                    chip("arrowshape.turn.up.left")
+                }
+                .buttonStyle(.plain)
+                .help("Reply")
+
+                Button { picking = true } label: {
+                    chip("face.smiling")
+                }
+                .buttonStyle(.plain)
+                .help("React")
+                .popover(isPresented: $picking, arrowEdge: .bottom) {
+                    ReactionPicker(theme: theme) { key in
+                        picking = false
+                        react(key)
                     }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 6)
-                            .strokeBorder(theme.rule, lineWidth: 1)
-                    }
-            }
-            .buttonStyle(.plain)
-            .padding(.trailing, Row.side)
-            .help("React")
-            .popover(isPresented: $picking, arrowEdge: .bottom) {
-                ReactionPicker(theme: theme) { key in
-                    picking = false
-                    react(key)
                 }
             }
+            .padding(.trailing, Row.side)
         }
+    }
+
+    /// The look both buttons share: a small square that reads over a message.
+    private func chip(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12))
+            .foregroundStyle(theme.dim)
+            .frame(width: 20, height: 20)
+            .background {
+                RoundedRectangle(cornerRadius: 6).fill(theme.panel.opacity(0.9))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 6).strokeBorder(theme.rule, lineWidth: 1)
+            }
     }
 
     @ViewBuilder

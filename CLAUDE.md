@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 159 tests, swift-testing (not XCTest)
+swift test                       # 163 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -14,9 +14,10 @@ swift test --filter <name>       # one test or one suite, by name
 `build.sh` embeds the CLI in the bundle, so the app cannot fall back to an
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events` and
-`--include-self` flags the app depends on, or one older than squads-cli 0.7.0,
-which is where `chats receipts` reports how far someone else has read and the
-`read` event carries `read_upto`. 0.6.0 is where `auth login --format json`
+`--include-self` flags the app depends on, or one older than squads-cli 0.7.1,
+where `chats reply` stopped answering 404 for every chat. 0.7.0 is where
+`chats receipts` reports how far someone else has read and the `read` event
+carries `read_upto`. 0.6.0 is where `auth login --format json`
 prints the device code the sign-in screen reads, and where the watch stream
 gained the `unread` event and `content_html`. To package a branch build instead:
 
@@ -93,6 +94,12 @@ is also what beats the arrow from the line the pointer has just left.
 them with a resync ran a second `chats list` over the one the launch had
 already started — the window said "resync" for as long as that took, over
 nothing. `Session` ignores a loss until the launch fetch has landed.
+
+**A reply is an ordinary message.** There is no reply endpoint for a chat —
+Graph has one for a channel, and pointing it at a chat answers 404. What makes
+a message a reply is its HTML opening with a `schema.skype.com/Reply`
+blockquote naming the message answered. The CLI builds that; the window only
+picks the target and hands it over.
 
 **A read receipt needs both sources, and neither covers the other.** The push
 socket reports someone's read marker only when they move it, which says nothing

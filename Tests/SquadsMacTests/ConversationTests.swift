@@ -562,3 +562,61 @@ struct ReceiptTests {
             [Conversation.Receipt(mri: "8:orgid:1", read_upto: "")], me: me) == 0)
     }
 }
+
+/// What the bar above the box says a message is answering.
+@Suite("Reply preview")
+struct ReplyPreviewTests {
+    private func message(_ html: String, files: [SquadsMac.Attachment] = []) -> Message {
+        Message(
+            id: "1893509360719",
+            author: "Ada Fenwick",
+            authorMRI: "8:orgid:11111111-1111-4111-8111-111111111111",
+            at: Date(),
+            blocks: HTMLText.render(html),
+            mine: false,
+            files: files
+        )
+    }
+
+    @Test("the words of a message, without its markup")
+    func plainWords() {
+        let preview = Conversation.preview(of: message("<p>Can we <b>ship</b> on Friday?</p>"))
+
+        #expect(preview == "Can we ship on Friday?")
+    }
+
+    /// The bar is one line. A message that runs on has to stop somewhere, and
+    /// stopping mid-word reads worse than an ellipsis.
+    @Test("a long message is cut and marked")
+    func cut() {
+        let long = String(repeating: "widget ", count: 40)
+        let preview = Conversation.preview(of: message("<p>\(long)</p>"))
+
+        #expect(preview.count <= 91)
+        #expect(preview.hasSuffix("…"))
+        #expect(!preview.contains("\n"))
+    }
+
+    /// Answering a reply must show what they wrote, not what they were
+    /// answering: the quote is theirs, not theirs to be quoted again.
+    @Test("their own quote is left out of the preview")
+    func skipsTheQuote() {
+        let html = """
+            <blockquote itemscope itemtype="http://schema.skype.com/Reply">\
+            <p>the sizing rules are all here</p></blockquote>\
+            <p>Thanks, that helps</p>
+            """
+        #expect(Conversation.preview(of: message(html)) == "Thanks, that helps")
+    }
+
+    /// A message can be a file and nothing else, and an empty bar would not
+    /// say which message you picked.
+    @Test("a message with no words falls back to its file")
+    func fileOnly() {
+        let file = SquadsMac.Attachment(
+            id: "f1", name: "sizing.xlsx", kind: "xlsx", source: ""
+        )
+        #expect(Conversation.preview(of: message("", files: [file])) == "sizing.xlsx")
+        #expect(Conversation.preview(of: message("")) == "Attachment")
+    }
+}

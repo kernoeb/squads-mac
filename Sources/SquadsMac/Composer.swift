@@ -17,30 +17,9 @@ struct Composer: View {
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            ZStack(alignment: .topLeading) {
-                if text.isEmpty {
-                    // Sits exactly where the first typed line will, and stays
-                    // there when the box grows.
-                    Text("Write a message")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(theme.dim)
-                        .padding(.leading, MessageField.inset.width)
-                        .padding(.top, MessageField.inset.height)
-                        .allowsHitTesting(false)
-                }
-                MessageField(text: $text, height: $height, field: field, theme: theme, send: send)
-                    .frame(height: min(max(height, MessageField.line), 160))
-            }
-
-            Button(action: send) {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 19))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(ready ? theme.accent : theme.dim.opacity(0.45))
-            .disabled(!ready)
-            .help("Send (↩)")
+        VStack(alignment: .leading, spacing: 7) {
+            if let answering = model.replying { quote(answering) }
+            box
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -63,6 +42,72 @@ struct Composer: View {
             if let was { drafts[was] = text }
             text = now.flatMap { drafts[$0] } ?? ""
             field.focus()
+        }
+        // Answering is a thing you start from a message, so the caret belongs
+        // in the box the moment you do.
+        .onChange(of: model.replying?.id) { _, now in
+            if now != nil { field.focus() }
+        }
+    }
+
+    /// What the message being sent will answer. A bar rather than a real quote:
+    /// Teams draws the quote itself once the message lands.
+    private func quote(_ answering: ReplyTarget) -> some View {
+        HStack(alignment: .top, spacing: 7) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(theme.accent.opacity(0.7))
+                .frame(width: 2)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(answering.author.isEmpty ? "Unknown" : answering.author)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.accent)
+                Text(answering.preview)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.dim)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 4)
+            Button(action: model.cancelReply) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(theme.dim)
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.plain)
+            .help("Cancel reply (⎋)")
+        }
+        .frame(height: 30)
+    }
+
+    private var box: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    // Sits exactly where the first typed line will, and stays
+                    // there when the box grows.
+                    Text("Write a message")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(theme.dim)
+                        .padding(.leading, MessageField.inset.width)
+                        .padding(.top, MessageField.inset.height)
+                        .allowsHitTesting(false)
+                }
+                MessageField(
+                    text: $text, height: $height, field: field, theme: theme,
+                    send: send, escape: model.cancelReply
+                )
+                    .frame(height: min(max(height, MessageField.line), 160))
+            }
+
+            Button(action: send) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 19))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(ready ? theme.accent : theme.dim.opacity(0.45))
+            .disabled(!ready)
+            .help("Send (↩)")
         }
     }
 
@@ -95,6 +140,9 @@ private struct MessageField: NSViewRepresentable {
     let field: Field
     let theme: Theme
     let send: () -> Void
+    /// Escape takes the reply back, which is the only thing the box holds that
+    /// you might want out of the way without deleting what you typed.
+    let escape: () -> Void
 
     /// Where the first glyph sits. The placeholder is laid out on the same
     /// numbers, so the two line up.
@@ -125,6 +173,7 @@ private struct MessageField: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.send = send
+        context.coordinator.escape = escape
         guard let view = scroll.documentView as? NSTextView else { return }
         field.view = view
         view.textColor = NSColor(theme.text)
@@ -134,7 +183,7 @@ private struct MessageField: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text, height: $height, send: send)
+        Coordinator(text: $text, height: $height, send: send, escape: escape)
     }
 
     @MainActor
@@ -142,11 +191,16 @@ private struct MessageField: NSViewRepresentable {
         private let text: Binding<String>
         private let height: Binding<CGFloat>
         var send: () -> Void
+        var escape: () -> Void
 
-        init(text: Binding<String>, height: Binding<CGFloat>, send: @escaping () -> Void) {
+        init(
+            text: Binding<String>, height: Binding<CGFloat>,
+            send: @escaping () -> Void, escape: @escaping () -> Void
+        ) {
             self.text = text
             self.height = height
             self.send = send
+            self.escape = escape
         }
 
         func textDidChange(_ notification: Notification) {
@@ -169,6 +223,9 @@ private struct MessageField: NSViewRepresentable {
             case #selector(NSResponder.insertLineBreak(_:)),
                  #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
                 view.insertText("\n", replacementRange: view.selectedRange())
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                escape()
                 return true
             default:
                 return false

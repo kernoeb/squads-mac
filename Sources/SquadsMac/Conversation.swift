@@ -89,8 +89,19 @@ struct Pending: Identifiable, Equatable {
     var at: Date
     /// Why it did not go out. Nil while it is on its way.
     var failure: String?
+    /// The message this answers, if any. Kept on the entry rather than on the
+    /// model so a retry sends the same reply, not a loose message.
+    var replyTo: Message.ID?
 
     var blocks: [HTMLBlock] { HTMLText.plain(text) }
+}
+
+/// The message the next send will answer.
+struct ReplyTarget: Identifiable, Equatable {
+    let id: Message.ID
+    let author: String
+    /// The first line or so of what they wrote, for the bar above the box.
+    let preview: String
 }
 
 /// One row of `squads-cli chats messages`. Teams puts HTML in `content`.
@@ -180,6 +191,10 @@ final class Conversation: ObservableObject {
     /// or when Teams would not say.
     @Published private(set) var readUpTo: Int64 = 0
 
+    /// What the next message answers, and what the composer draws above
+    /// itself. Nil for an ordinary message.
+    @Published private(set) var replying: ReplyTarget?
+
     /// Whether the chat on screen has exactly one other person in it. A group
     /// has a marker per member, and one of them being ahead is not "read".
     var direct = false
@@ -212,6 +227,7 @@ final class Conversation: ObservableObject {
         self.chat = chat
         typing = nil
         readUpTo = 0
+        replying = nil
         // Painted at once from what was read before. The fetch below corrects it.
         show(cache[chat] ?? [])
         Timing.note(
@@ -626,12 +642,55 @@ final class Conversation: ObservableObject {
         return trimmed.isEmpty ? "file" : String(trimmed)
     }
 
+    /// Answers a message. The composer shows what it is answering until it
+    /// goes out, or until you take it back.
+    func reply(to id: Message.ID) {
+        guard let message = messages.first(where: { $0.id == id }) else { return }
+        replying = ReplyTarget(
+            id: id,
+            author: message.mine ? myName : message.author,
+            preview: Self.preview(of: message)
+        )
+    }
+
+    func cancelReply() {
+        replying = nil
+    }
+
+    /// One line of a message, for the bar above the box. Long enough to know
+    /// which message it is, short enough not to become the message itself.
+    nonisolated static func preview(of message: Message) -> String {
+        let words = Self.words(of: message.blocks)
+        let line = words.split(whereSeparator: \.isNewline).first.map(String.init) ?? words
+        let tidy = line.trimmingCharacters(in: .whitespaces)
+        if tidy.isEmpty { return message.files.first?.name ?? "Attachment" }
+        guard tidy.count > Self.previewLength else { return tidy }
+        return tidy.prefix(Self.previewLength).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    private nonisolated static let previewLength = 90
+
+    /// What a message says, with its own quotes and pictures left out: the bar
+    /// is for telling one message from another, not for reading it again.
+    private nonisolated static func words(of blocks: [HTMLBlock]) -> String {
+        blocks.compactMap { block in
+            switch block.kind {
+            case .paragraph(let runs), .bullet(let runs):
+                return runs.map(\.body).joined()
+            case .quote, .image:
+                return nil
+            }
+        }
+        .joined(separator: " ")
+    }
+
     /// Puts the message on screen, then sends it. The window never waits on the
     /// network to show what you typed.
     func send(_ typed: String) async {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let chat else { return }
-        let entry = Pending(chat: chat, text: text, at: Date())
+        let entry = Pending(chat: chat, text: text, at: Date(), replyTo: replying?.id)
+        replying = nil
         outbox.append(entry)
         await deliver(entry.id)
     }
@@ -653,10 +712,18 @@ final class Conversation: ObservableObject {
         guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
         let chat = outbox[at].chat
         let body = HTMLText.markup(outbox[at].text)
+        let answering = outbox[at].replyTo
         do {
             // `--html` because the CLI's own escaping puts every line in one
             // paragraph, where the line breaks render as spaces.
-            _ = try await CLI.run(["chats", "send", chat, "--stdin", "--html"], input: body)
+            if let answering {
+                // `reply` takes no stdin, so the body goes as an argument.
+                _ = try await CLI.run(
+                    ["chats", "reply", chat, "--message-id", answering, "--html", body]
+                )
+            } else {
+                _ = try await CLI.run(["chats", "send", chat, "--stdin", "--html"], input: body)
+            }
         } catch {
             guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
             outbox[at].failure = error.localizedDescription
