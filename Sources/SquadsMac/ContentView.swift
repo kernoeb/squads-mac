@@ -256,7 +256,17 @@ private struct ConversationView: View {
                             names: names,
                             reveal: { file in Task { await model.reveal(file) } },
                             react: { key in Task { await model.react(to: message.id, key: key) } },
-                            reply: { model.reply(to: message.id) }
+                            reply: {
+                                // Read before the bar appears: it takes height
+                                // from the list, and the reader at the end
+                                // would otherwise go under the composer.
+                                let carry = watch.atEnd
+                                model.reply(to: message.id)
+                                guard carry else { return }
+                                Task { @MainActor in
+                                    scroll.scrollTo(Self.bottom, anchor: .bottom)
+                                }
+                            }
                         )
                         .equatable()
                         .id(message.id)
@@ -399,6 +409,16 @@ final class ScrollWatch: ObservableObject {
     /// just become taller, should be pulled back to its end.
     nonisolated static func follows(gap: CGFloat, now: CGFloat) -> Bool {
         now > gap + 0.5 && gap <= slack
+    }
+
+    /// Whether the reader is at the end right now.
+    ///
+    /// Asked before something outside the list takes height from it — the
+    /// composer growing does not make the list taller, so `grew` never hears
+    /// about it and the reader would be left under the box.
+    var atEnd: Bool {
+        guard let now = distance() else { return false }
+        return now <= Self.slack
     }
 
     func adopt(_ view: NSView) {
