@@ -581,9 +581,12 @@ private struct MessageView: View, Equatable {
         .padding(.bottom, 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(hovered ? theme.hover : .clear)
-        // An overlay, so the button appearing under the pointer moves no
-        // message. A row of its own would push the conversation down on hover.
-        .overlay(alignment: .topTrailing) { trailing }
+        // Overlays, so neither moves a message. A row of its own would push
+        // the conversation down every time the pointer crossed it.
+        .overlay(alignment: .topTrailing) { adder }
+        // Level with the end of the message rather than its top, so the eye
+        // reads as belonging to what you wrote.
+        .overlay(alignment: .bottomTrailing) { eye }
         .contentShape(Rectangle())
         // Leaving is always taken: a row left washed after the pointer has gone
         // looks stuck.
@@ -595,20 +598,17 @@ private struct MessageView: View, Equatable {
         .modifier(Selectable(on: selectable))
     }
 
-    /// The corner of the row: the read receipt, and the reaction button under
-    /// the pointer. Side by side, so the button appearing never covers the eye.
-    private var trailing: some View {
-        HStack(spacing: 2) {
-            if receipted {
-                Image(systemName: "eye.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(theme.dim)
-                    .padding(4)
-                    .help("Read")
-            }
-            adder
+    /// They have read this far. Only on the newest message of yours behind
+    /// their marker, which is the one that says how far they got.
+    @ViewBuilder
+    private var eye: some View {
+        if receipted {
+            Image(systemName: "eye.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(theme.dim)
+                .padding(.trailing, Row.side)
+                .help("Read")
         }
-        .padding(.trailing, Row.side)
     }
 
     /// Opens the picker. Only there under the pointer, or while it is open.
@@ -629,6 +629,7 @@ private struct MessageView: View, Equatable {
                     }
             }
             .buttonStyle(.plain)
+            .padding(.trailing, Row.side)
             .help("React")
             .popover(isPresented: $picking, arrowEdge: .bottom) {
                 ReactionPicker(theme: theme) { key in
