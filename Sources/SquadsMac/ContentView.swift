@@ -607,6 +607,9 @@ private struct MessageView: View, Equatable {
                 .font(.system(size: 10))
                 .foregroundStyle(theme.dim)
                 .padding(.trailing, Row.side)
+                // Off the row's bottom edge, so it sits on the last line of
+                // the message rather than under it.
+                .padding(.bottom, 2)
                 .help("Read")
         }
     }
