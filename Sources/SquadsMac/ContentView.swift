@@ -571,13 +571,6 @@ private struct MessageView: View, Equatable {
                             toggle: react
                         )
                     }
-                    if receipted {
-                        Image(systemName: "eye.fill")
-                            .font(.system(size: 9))
-                            .foregroundStyle(theme.dim)
-                            .help("Read")
-                            .padding(.top, 1)
-                    }
                 }
             }
             .frame(maxWidth: Row.column, alignment: .leading)
@@ -590,7 +583,7 @@ private struct MessageView: View, Equatable {
         .background(hovered ? theme.hover : .clear)
         // An overlay, so the button appearing under the pointer moves no
         // message. A row of its own would push the conversation down on hover.
-        .overlay(alignment: .topTrailing) { adder }
+        .overlay(alignment: .topTrailing) { trailing }
         .contentShape(Rectangle())
         // Leaving is always taken: a row left washed after the pointer has gone
         // looks stuck.
@@ -600,6 +593,22 @@ private struct MessageView: View, Equatable {
             if moved { selectable = true }
         }
         .modifier(Selectable(on: selectable))
+    }
+
+    /// The corner of the row: the read receipt, and the reaction button under
+    /// the pointer. Side by side, so the button appearing never covers the eye.
+    private var trailing: some View {
+        HStack(spacing: 2) {
+            if receipted {
+                Image(systemName: "eye.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(theme.dim)
+                    .padding(4)
+                    .help("Read")
+            }
+            adder
+        }
+        .padding(.trailing, Row.side)
     }
 
     /// Opens the picker. Only there under the pointer, or while it is open.
@@ -620,7 +629,6 @@ private struct MessageView: View, Equatable {
                     }
             }
             .buttonStyle(.plain)
-            .padding(.trailing, Row.side)
             .help("React")
             .popover(isPresented: $picking, arrowEdge: .bottom) {
                 ReactionPicker(theme: theme) { key in
