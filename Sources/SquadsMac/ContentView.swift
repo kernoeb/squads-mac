@@ -702,27 +702,42 @@ private struct ChatAvatar: View {
     var size: CGFloat = 30
 
     var body: some View {
-        Group {
-            if chat.people.count >= 2 {
-                HStack(spacing: 0) {
-                    face(chat.people[0], .left)
-                    face(chat.people[1], .right)
+        disc
+            .clipShape(Circle())
+            .overlay(alignment: .bottomTrailing) {
+                if let alone {
+                    PresenceDot(id: alone.id, theme: theme, size: size * 0.34)
                 }
-            } else if let only = chat.people.first {
-                face(only, .whole)
-            } else {
-                // Nobody else in it, or nobody the CLI could name. The chat's
-                // own title is then all there is to initial.
-                Face(
-                    id: nil,
-                    name: chat.title,
-                    tint: theme.mark(for: chat.id),
-                    size: size,
-                    part: .whole
-                )
             }
+    }
+
+    @ViewBuilder
+    private var disc: some View {
+        if chat.people.count >= 2 {
+            HStack(spacing: 0) {
+                face(chat.people[0], .left)
+                face(chat.people[1], .right)
+            }
+        } else if let only = chat.people.first {
+            face(only, .whole)
+        } else {
+            // Nobody else in it, or nobody the CLI could name. The chat's
+            // own title is then all there is to initial.
+            Face(
+                id: nil,
+                name: chat.title,
+                tint: theme.mark(for: chat.id),
+                size: size,
+                part: .whole
+            )
         }
-        .clipShape(Circle())
+    }
+
+    /// The one other person, when the chat has exactly one. A group gets no
+    /// dot: one member's state would stand for everyone's.
+    private var alone: Chat.Person? {
+        guard chat.members == 2, !chat.isMeeting, chat.people.count == 1 else { return nil }
+        return chat.people.first
     }
 
     @MainActor
@@ -734,6 +749,40 @@ private struct ChatAvatar: View {
             size: size,
             part: part
         )
+    }
+}
+
+/// Someone's availability, in the corner of their face. Nothing is drawn until
+/// Teams has said something about them: a contact nobody subscribed to would
+/// otherwise look permanently offline.
+private struct PresenceDot: View {
+    let theme: Theme
+    let size: CGFloat
+
+    /// This person's state alone. Watching the whole store is a redraw of every
+    /// row in the list each time anyone anywhere goes away.
+    @ObservedObject private var slot: Presences.Slot
+
+    @MainActor
+    init(id: String, theme: Theme, size: CGFloat) {
+        self.theme = theme
+        self.size = size
+        _slot = ObservedObject(wrappedValue: Presences.shared.slot(of: id))
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if let availability = slot.availability {
+            Circle()
+                .fill(theme.panel)
+                .frame(width: size, height: size)
+                .overlay {
+                    Circle()
+                        .fill(availability.colour)
+                        .frame(width: size * 0.72, height: size * 0.72)
+                }
+                .help(availability.label)
+        }
     }
 }
 

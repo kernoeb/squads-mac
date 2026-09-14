@@ -86,6 +86,7 @@ final class Session: ObservableObject {
         started = false
         loaded = false
         chats.forget()
+        Presences.shared.forget()
         await begin()
     }
 
@@ -115,6 +116,7 @@ final class Session: ObservableObject {
             guard let self else { return }
             chats.apply(event)
             conversation.apply(event)
+            Presences.shared.apply(event)
             // The socket dropped events, so what is on screen may have holes.
             // Except at startup: the socket reports its backlog as soon as it
             // connects, and the list this launch is already fetching covers it.

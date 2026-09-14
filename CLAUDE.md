@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 134 tests, swift-testing (not XCTest)
+swift test                       # 149 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -92,6 +92,14 @@ is also what beats the arrow from the line the pointer has just left.
 them with a resync ran a second `chats list` over the one the launch had
 already started — the window said "resync" for as long as that took, over
 nothing. `Session` ignores a loss until the launch fetch has landed.
+
+**Presence has no fetch, and could not have one.** Graph answers this token
+with 403 for `users presence`, so the push stream is the only source. It is
+also enough: the CLI subscribes when the watch starts and Teams replies with
+the state of all 100 subscribed people in the same millisecond, so the stream
+is both the snapshot and the updates. That burst is why `Presences` keeps an
+object per person, the way `Avatars` does — one published dictionary would
+redraw every row in the list a hundred times in one tick.
 
 **Only one event on the stream speaks for you.** `unread` carries your own read
 marker, from the frame Teams sends about the conversation. A `read` event is a
