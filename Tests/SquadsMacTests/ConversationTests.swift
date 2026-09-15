@@ -217,6 +217,46 @@ struct ConversationTests {
         #expect(watch.follow == stopped)
     }
 
+    /// Opening a chat paints its cache first. A message that landed while you
+    /// were reading somewhere else has to be in there, or the chat draws as it
+    /// was before it arrived and the message drops in when the fetch lands.
+    @Test("a message for a chat off screen goes into that chat's cache")
+    @MainActor
+    func cachesWhatArrivesElsewhere() {
+        let elsewhere = "19:b@thread.v2"
+        let model = Conversation()
+        model.cache[elsewhere] = [message(id: "1893466931442", text: "before", at: Date(), mine: false)]
+
+        model.apply(.message(post(chat: elsewhere, id: "1893466931500", text: "after")))
+        #expect(model.cache[elsewhere]?.map(\.id) == ["1893466931442", "1893466931500"])
+
+        // The same message twice, once on the socket and once on a reconnect.
+        model.apply(.message(post(chat: elsewhere, id: "1893466931500", text: "after")))
+        #expect(model.cache[elsewhere]?.count == 2)
+    }
+
+    /// One message is not a conversation: a cache holding nothing else would
+    /// paint a chat of one line before the fetch filled it in.
+    @Test("a chat never read is not cached from one message")
+    @MainActor
+    func leavesAnUnreadChatAlone() {
+        let model = Conversation()
+        model.apply(.message(post(chat: "19:c@thread.v2", id: "1893466931500", text: "hello")))
+        #expect(model.cache.isEmpty)
+    }
+
+    private func post(chat: String, id: String, text: String) -> StreamEvent.Post {
+        StreamEvent.Post(
+            chat: chat,
+            id: id,
+            from: "Someone",
+            fromMRI: "8:orgid:00000000-0000-4000-8000-000000000002",
+            at: Timestamp.inMessageID(id) ?? Date(),
+            text: text,
+            html: "<p>\(text)</p>"
+        )
+    }
+
     private func message(id: String, text: String, at: Date, mine: Bool) -> Message {
         Message(
             id: id,

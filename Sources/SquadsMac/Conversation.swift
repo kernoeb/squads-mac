@@ -208,7 +208,7 @@ final class Conversation: ObservableObject {
 
     /// Every chat read this session, so reopening one paints before the network
     /// answers. Bounded: a long session otherwise keeps every chat it touched.
-    private var cache: [Chat.ID: [Message]] = [:]
+    var cache: [Chat.ID: [Message]] = [:]
     /// Which of them was read least recently, so the oldest is the one dropped.
     private var recent: [Chat.ID] = []
     private var prefetching: Task<Void, Never>?
@@ -390,7 +390,10 @@ final class Conversation: ObservableObject {
     }
 
     func apply(_ event: StreamEvent) {
-        guard event.chat == chat else { return }
+        guard event.chat == chat else {
+            remember(event)
+            return
+        }
         switch event {
         case .message(let post):
             append(post)
@@ -407,6 +410,22 @@ final class Conversation: ObservableObject {
         case .unread, .loss, .presence:
             break
         }
+    }
+
+    /// A message for a chat that is not on screen. It goes into that chat's
+    /// cache, so opening it later paints what is true now.
+    ///
+    /// Without this the cache is what the chat looked like when it was last
+    /// read: opening it shows the conversation without the message you came to
+    /// read, and then the message drops in when the fetch lands.
+    ///
+    /// Only a chat already read this session. One message is not a
+    /// conversation, and a cache holding nothing else would paint a chat of one
+    /// line before the fetch filled it in.
+    private func remember(_ event: StreamEvent) {
+        guard case .message(let post) = event, let known = cache[post.chat] else { return }
+        guard let next = Self.appended(post, to: known, mine: post.fromMRI == me) else { return }
+        keep(next, for: post.chat)
     }
 
     /// Teams never says typing stopped, so the hint is given a life of its own.
