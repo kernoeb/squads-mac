@@ -660,7 +660,7 @@ final class Conversation: ObservableObject {
     /// One line of a message, for the bar above the box. Long enough to know
     /// which message it is, short enough not to become the message itself.
     nonisolated static func preview(of message: Message) -> String {
-        let words = Self.words(of: message.blocks)
+        let words = Self.ownWords(message.blocks)
         let line = words.split(whereSeparator: \.isNewline).first.map(String.init) ?? words
         let tidy = line.trimmingCharacters(in: .whitespaces)
         if tidy.isEmpty { return message.files.first?.name ?? "Attachment" }
@@ -672,7 +672,7 @@ final class Conversation: ObservableObject {
 
     /// What a message says, with its own quotes and pictures left out: the bar
     /// is for telling one message from another, not for reading it again.
-    private nonisolated static func words(of blocks: [HTMLBlock]) -> String {
+    nonisolated static func ownWords(_ blocks: [HTMLBlock]) -> String {
         blocks.compactMap { block in
             switch block.kind {
             case .paragraph(let runs), .bullet(let runs):
@@ -756,7 +756,9 @@ final class Conversation: ObservableObject {
                 message.mine
                     && !taken.contains(message.id)
                     && message.at >= entry.at.addingTimeInterval(-Self.slack)
-                    && Self.words(message.blocks) == Self.words(entry.text)
+                    // Its own words only: a reply's HTML opens with the
+                    // message it answers, and the copy on screen never held it.
+                    && Self.words(Self.ownWords(message.blocks)) == Self.words(entry.text)
             }) else { continue }
             taken.insert(match.id)
             done.insert(entry.id)

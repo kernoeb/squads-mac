@@ -43,6 +43,26 @@ struct OutboxTests {
         #expect(Conversation.words(rendered) == Conversation.words(typed))
     }
 
+    /// A reply's HTML opens with the message it answers, and the copy on screen
+    /// only ever held what was typed.
+    @Test("a reply retires the copy of what was typed, not the quote with it")
+    func matchesAReply() {
+        let typed = "the kettle in the kitchen is fixed"
+        let stored = """
+        <blockquote itemscope itemtype="http://schema.skype.com/Reply"         itemid="1893466931442"><strong>Dev Halloran</strong>        <p>is anyone looking at the kettle</p></blockquote>        <p>the kettle in the kitchen is fixed</p>
+        """
+        let entry = Pending(chat: "19:x@thread.v2", text: typed, at: Date())
+        let message = Message(
+            id: "1893466931500",
+            author: "Élise Varden",
+            authorMRI: "8:orgid:00000000-0000-4000-8000-000000000001",
+            at: Date(),
+            blocks: HTMLText.render(stored),
+            mine: true
+        )
+        #expect(Conversation.settled([entry], by: [message]) == [entry.id])
+    }
+
     @Test("a different message does not match")
     func refusesAnotherMessage() {
         let rendered = HTMLText.render(HTMLText.markup("lunch at 12?"))
