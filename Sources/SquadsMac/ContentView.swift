@@ -397,13 +397,44 @@ final class ScrollWatch: ObservableObject {
     /// Call when a chat is put on screen. Until it expires, a height change is
     /// answered even though the list is still moving, because the movement is
     /// ours rather than the reader's.
-    func land() { landingUntil = ContinuousClock.now.advanced(by: Self.landingTime) }
+    func land() {
+        landingUntil = ContinuousClock.now.advanced(by: Self.landingTime)
+        keepAsking()
+    }
 
     private var landing: Bool {
         guard let landingUntil else { return false }
         return ContinuousClock.now < landingUntil
     }
 
+    /// Asks for the scroll again on a clock for as long as the window is open,
+    /// rather than only when the list changes height.
+    ///
+    /// A lazy list can stop growing with the scroll parked past the rows it
+    /// realised, and it then draws nothing at all. No height change follows, so
+    /// `grew` never hears about it and the chat stays blank until something
+    /// else lays the list out.
+    private func keepAsking() {
+        guard !asking else { return }
+        asking = true
+        Task { @MainActor [weak self] in
+            // The caller has just scrolled itself, so the first ask waits.
+            while true {
+                try? await Task.sleep(for: Self.askEvery)
+                guard let self, landing else { break }
+                follow += 1
+            }
+            self?.asking = false
+        }
+    }
+
+    /// Whether a landing is already asking, so two of them in a row — the chat
+    /// changing and its first messages landing — do not ask twice as often.
+    private var asking = false
+
+    /// How often a landing asks again. A few frames apart: soon enough that the
+    /// reader never sees the gap, rare enough not to be a per-frame change.
+    private nonisolated static let askEvery = Duration.milliseconds(100)
 
     /// Whether a list whose end was `gap` below the viewport, and which has
     /// just become taller, should be pulled back to its end.

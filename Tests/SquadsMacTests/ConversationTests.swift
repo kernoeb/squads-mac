@@ -198,6 +198,25 @@ struct ConversationTests {
         #expect(!ScrollWatch.follows(gap: 40, now: 10))
     }
 
+    /// The list can stop growing with the scroll past the rows it realised, and
+    /// then nothing is drawn. No height change follows, so the landing window
+    /// has to ask by itself.
+    @Test("a landing keeps asking for the end, then stops")
+    @MainActor
+    func landingAsksOnAClock() async throws {
+        let watch = ScrollWatch()
+        watch.land()
+        try await Task.sleep(for: ScrollWatch.landingTime / 2)
+        let asked = watch.follow
+        #expect(asked > 1)
+        // Well past the window, which is what stops it becoming a loop.
+        try await Task.sleep(for: ScrollWatch.landingTime)
+        #expect(watch.follow > asked)
+        let stopped = watch.follow
+        try await Task.sleep(for: ScrollWatch.landingTime / 2)
+        #expect(watch.follow == stopped)
+    }
+
     private func message(id: String, text: String, at: Date, mine: Bool) -> Message {
         Message(
             id: id,
