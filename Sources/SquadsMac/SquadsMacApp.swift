@@ -20,6 +20,31 @@ struct SquadsMacApp: App {
                 }
                 .keyboardShortcut("r", modifiers: .command)
             }
+            CommandMenu("Notifications") { NotificationCommands() }
+        }
+    }
+}
+
+/// The banner's settings, in the menu bar because there is nowhere else: the
+/// window is one list and one conversation, and neither is a place for them.
+private struct NotificationCommands: View {
+    @ObservedObject private var notifier = Notifier.shared
+
+    var body: some View {
+        Toggle("Mute", isOn: $notifier.muted)
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+        Toggle("Hide message text", isOn: $notifier.hidesText)
+        Toggle("Groups only when they name you", isOn: $notifier.quietGroups)
+        // Only worth asking when there is a choice. The default is the display
+        // holding the menu bar, which is the one you are least likely to share.
+        if notifier.screens.count > 1 {
+            Divider()
+            Picker("Show on", selection: $notifier.screen) {
+                Text("Main display").tag(String?.none)
+                ForEach(notifier.screens, id: \.self) { name in
+                    Text(name).tag(String?.some(name))
+                }
+            }
         }
     }
 }

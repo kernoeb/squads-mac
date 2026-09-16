@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 163 tests, swift-testing (not XCTest)
+swift test                       # 210 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -133,6 +133,23 @@ service, which is what lets a chat read on your phone stop being unread here.
 `content` is flattened for a terminal, and flattening runs a quoted reply's
 author into the line below it. `Conversation.blocks(of:)` prefers `content_html`
 so a pushed message renders exactly like a fetched one.
+
+**The app delegate never hears about launching.** SwiftUI installs its own
+`NSApplicationDelegate` and forwards to the one `@NSApplicationDelegateAdaptor`
+names, and it does that after `applicationDidFinishLaunching` has been posted,
+so that method is simply never called. `applicationWillTerminate` is, which is
+why the watch child does die. Anything that has to exist before the first event
+has to be made by whatever needs it: the banner panel is a `lazy var` on
+`Notifier`, built by the first message that earns one.
+
+**A banner is a panel of our own, not a system notification.** macOS decides
+which display one of those lands on, and this one has to stay off a screen being
+shared. `BannerWindow` is a borderless `.nonactivatingPanel` at `.statusBar`
+level that joins every space, so it floats over a fullscreen call. Its height is
+computed from the number of cards rather than measured, because the panel has to
+be the right size before SwiftUI draws into it. The blur behind a card is an
+`NSVisualEffectView`, which does not follow a SwiftUI frame that is moving — a
+card that slides in arrives as words with no card under them — so cards fade.
 
 **Caches are real files in `~/Library/Caches`** — `squads-mac-chats.json` and
 `squads-mac-avatars/`. Never run the app against a fake CLI with the real `HOME`:

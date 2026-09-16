@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 
@@ -23,6 +24,8 @@ final class Session: ObservableObject {
     let signIn = SignIn()
 
     private var sink: AnyCancellable?
+    /// Keeps the dock badge equal to the number of unread chats.
+    private var badge: AnyCancellable?
     private var started = false
     private var resyncing = false
     /// Whether the chat list this launch fetched has landed. Until it has,
@@ -61,6 +64,9 @@ final class Session: ObservableObject {
         if signedOut() { return }
 
         loaded = true
+        // Only from here is a message on the stream news. Everything before it
+        // is the socket handing over the backlog the launch fetch already has.
+        Notifier.shared.arm()
 
         // Now the list is on screen and `me` is known, read the top of it in
         // the background so the first chat opened is already there.
@@ -76,6 +82,10 @@ final class Session: ObservableObject {
         guard let failure = chats.error, CLI.saysSignedOut(failure) else { return false }
         state = .signedOut
         stream.stop()
+        // The rows behind the sign-in screen belong to the account that just
+        // went away, and so does the count the dock is showing for them.
+        Notifier.shared.disarm()
+        NSApp.dockTile.badgeLabel = nil
         return true
     }
 
@@ -112,11 +122,25 @@ final class Session: ObservableObject {
     }
 
     private func listen() {
+        Notifier.shared.onOpen = { [weak self] id in
+            Task { await self?.select(id) }
+        }
+
+        badge = chats.$all
+            .map(Notifier.badge)
+            .removeDuplicates()
+            .sink { NSApp.dockTile.badgeLabel = $0 }
+
         sink = stream.events.sink { [weak self] event in
             guard let self else { return }
             chats.apply(event)
             conversation.apply(event)
             Presences.shared.apply(event)
+            // After the chat list, which is where the banner reads the chat's
+            // own name from, and which has just moved this chat to the top.
+            Notifier.shared.apply(
+                event, me: chats.me, myName: name, open: chats.open, chats: chats.all
+            )
             // The socket dropped events, so what is on screen may have holes.
             // Except at startup: the socket reports its backlog as soon as it
             // connects, and the list this launch is already fetching covers it.
