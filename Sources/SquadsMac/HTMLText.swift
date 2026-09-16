@@ -37,6 +37,20 @@ struct Picture: Hashable {
         self.height = height
     }
 
+    /// The view Teams serves an image at its own size. The one a message names
+    /// is capped at 800px across, which is plenty in a row and soft blown up.
+    private static let fullView = "imgpsh_fullsize_anim"
+
+    /// The same picture at its own size, for the viewer. Anything that is not
+    /// a Teams object — an emoticon, a GIF — has no other size and stays as it is.
+    var full: Picture {
+        guard url.lastPathComponent != Self.fullView,
+              url.deletingLastPathComponent().lastPathComponent == "views"
+        else { return self }
+        let bigger = url.deletingLastPathComponent().appending(path: Self.fullView)
+        return Picture(src: bigger.absoluteString, alt: alt, width: width, height: height) ?? self
+    }
+
     /// The file the bytes are cached under: the object and the view it asks
     /// for, which is everything that decides them.
     var key: String {
@@ -57,6 +71,20 @@ struct HTMLBlock: Identifiable {
 
     let id: Int
     let kind: Kind
+}
+
+extension HTMLBlock {
+    /// Every picture in these blocks, quoted ones included, in reading order.
+    /// What the viewer steps through when one of them is clicked.
+    static func pictures(in blocks: [HTMLBlock]) -> [Picture] {
+        blocks.flatMap { block -> [Picture] in
+            switch block.kind {
+            case .image(let picture): return [picture]
+            case .quote(_, let quoted): return pictures(in: quoted)
+            case .paragraph, .bullet: return []
+            }
+        }
+    }
 }
 
 /// The id is where the block sits in the message, not part of what it says, so

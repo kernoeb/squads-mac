@@ -139,15 +139,23 @@ struct Backlog<Item> {
 struct PictureView: View {
     let picture: Picture
     let theme: Theme
+    /// Every picture of the message this one is in, so clicking opens the
+    /// viewer on the right one with the others behind it.
+    let album: [Picture]
 
     /// This picture alone. Watching the whole store is a redraw here every
     /// time any other picture on screen lands.
     @ObservedObject private var slot: Pictures.Slot
 
+    /// Held in a class, not in state: the pointer crossing a picture must not
+    /// lay the message list out.
+    @State private var hand = Hand()
+
     @MainActor
-    init(picture: Picture, theme: Theme) {
+    init(picture: Picture, theme: Theme, album: [Picture]) {
         self.picture = picture
         self.theme = theme
+        self.album = album
         _slot = ObservedObject(wrappedValue: Pictures.shared.slot(of: picture))
     }
 
@@ -173,6 +181,9 @@ struct PictureView: View {
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel(picture.alt)
+                .contentShape(Rectangle())
+                .onTapGesture { Lightbox.shared.open(picture, of: album) }
+                .onHover { hand.moved(inside: $0) }
         case .failed:
             Text("🖼 \(picture.alt)")
                 .font(.system(size: 13.5))
@@ -205,5 +216,29 @@ struct PictureView: View {
         guard size.width > 0, size.height > 0 else { return Self.strip }
         let shown = min(size.width, Self.limit)
         return CGSize(width: shown, height: shown * size.height / size.width)
+    }
+}
+
+/// The hand over a picture you can click.
+///
+/// Selectable text sets an I-beam from the same mouse event, so the hand is
+/// asked again once the event is done, the way a link's is. Only the hand:
+/// re-asking the arrow on the way out would beat the link the pointer has just
+/// reached, which asks for its own hand from that same event.
+@MainActor
+final class Hand {
+    private var inside = false
+
+    func moved(inside: Bool) {
+        self.inside = inside
+        guard inside else {
+            NSCursor.arrow.set()
+            return
+        }
+        NSCursor.pointingHand.set()
+        Task { @MainActor in
+            guard self.inside else { return }
+            NSCursor.pointingHand.set()
+        }
     }
 }

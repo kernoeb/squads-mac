@@ -5,6 +5,7 @@ struct ContentView: View {
     /// Owned by the app delegate, which also needs it to stop the watch child
     /// on the way out.
     @ObservedObject var session: Session
+    @ObservedObject private var lightbox = Lightbox.shared
     @Environment(\.colorScheme) private var scheme
 
     private var theme: Theme { .of(scheme) }
@@ -24,6 +25,21 @@ struct ContentView: View {
         // The window buttons float over the content, so the header has to start
         // at the very top to sit level with them.
         .ignoresSafeArea(.container, edges: .top)
+        // Over everything, including the chat list. Only opening and closing it
+        // reaches this far: where the viewer is and how far in it is zoomed are
+        // its own state, so a drag there never lays the message list out.
+        .overlay {
+            // The fade is scoped to the overlay. On the whole window it would
+            // animate whatever else lands in the same tick, list included.
+            ZStack {
+                if let album = lightbox.showing {
+                    LightboxView(album: album)
+                        .id(album.key)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: lightbox.showing == nil)
+        }
         .task { await session.begin() }
         .onReceive(NotificationCenter.default.publisher(for: .reloadChats)) { _ in
             Task { await session.resync() }
@@ -600,13 +616,16 @@ private struct MessageView: View, Equatable {
     @State private var selectable = false
 
     var body: some View {
+        // Worked out once for the row. A computed property would be walked
+        // again for every block, because the loop reads it once per block.
+        let album = HTMLBlock.pictures(in: message.blocks)
         HStack(alignment: .top, spacing: Row.gap) {
             gutter
             VStack(alignment: .leading, spacing: 3) {
                 if heads { name }
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(message.blocks) { block in
-                        BlockView(block: block, theme: theme)
+                        BlockView(block: block, theme: theme, album: album)
                     }
                     ForEach(message.files) { file in
                         AttachmentView(
@@ -766,7 +785,7 @@ private struct Selectable: ViewModifier {
 
 /// One person, in the message gutter. Their profile photo once it is here, and
 /// initials in a tinted disc until then or for good.
-private struct Avatar: View {
+struct Avatar: View {
     let name: String
     let key: String
     let theme: Theme
@@ -879,7 +898,7 @@ private struct PresenceDot: View {
 /// A face, drawn whole or as one half of a shared disc. Asks for the photo when
 /// it appears and falls back to initials for as long as there is none, which
 /// for many people is always.
-private struct Face: View {
+struct Face: View {
     let name: String
     let tint: Color
     let size: CGFloat
@@ -958,6 +977,9 @@ private struct Face: View {
 private struct BlockView: View {
     let block: HTMLBlock
     let theme: Theme
+    /// Every picture of the whole message, handed down so a click on any one of
+    /// them opens the viewer with the rest behind it.
+    let album: [Picture]
 
     var body: some View {
         switch block.kind {
@@ -985,7 +1007,7 @@ private struct BlockView: View {
                             .foregroundStyle(theme.accent)
                     }
                     ForEach(quoted) { inner in
-                        BlockView(block: inner, theme: theme)
+                        BlockView(block: inner, theme: theme, album: album)
                             .font(.system(size: 12))
                             .foregroundStyle(theme.dim)
                     }
@@ -994,7 +1016,7 @@ private struct BlockView: View {
             .padding(.bottom, 2)
 
         case .image(let picture):
-            PictureView(picture: picture, theme: theme)
+            PictureView(picture: picture, theme: theme, album: album)
         }
     }
 
@@ -1133,6 +1155,9 @@ private struct PendingView: View {
     @State private var hovered = false
 
     var body: some View {
+        // Worked out once for the row. A computed property would be walked
+        // again for every block, because the loop reads it once per block.
+        let album = HTMLBlock.pictures(in: entry.blocks)
         HStack(alignment: .top, spacing: Row.gap) {
             if heads {
                 Avatar(name: author.isEmpty ? "You" : author, key: key, theme: theme)
@@ -1147,7 +1172,7 @@ private struct PendingView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(entry.blocks) { block in
-                        BlockView(block: block, theme: theme)
+                        BlockView(block: block, theme: theme, album: album)
                     }
                 }
                 .opacity(entry.failure == nil ? 0.55 : 1)
