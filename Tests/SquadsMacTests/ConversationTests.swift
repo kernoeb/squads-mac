@@ -277,6 +277,29 @@ struct ConversationTests {
         )
     }
 
+    /// The list is lazy: a row is made when the reader scrolls to it, which can
+    /// be long after the array its place came from. Looking the neighbour up by
+    /// that place read past the end of a list a delete had since shortened.
+    @Test("each line carries its own heading, so no row looks the list up again")
+    @MainActor
+    func pairsEachMessageWithItsHeading() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let rows = [
+            message(id: "1", text: "first", at: now, mine: true),
+            message(id: "2", text: "same breath", at: now.addingTimeInterval(5), mine: true),
+        ]
+
+        let lines = Message.lines(rows)
+
+        #expect(lines.map(\.id) == ["1", "2"])
+        // The first of a run heads it; one from the same author moments later
+        // does not.
+        #expect(lines.first?.heads == true)
+        #expect(lines.last?.heads == false)
+        // And nothing at all is safe to ask for.
+        #expect(Message.lines([]).isEmpty)
+    }
+
     @Test("a message Teams has deleted is not a row")
     func dropsATombstone() throws {
         // Deleting empties the message and stamps the time; it stays in the

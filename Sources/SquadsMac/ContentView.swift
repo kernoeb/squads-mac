@@ -197,6 +197,7 @@ private struct ChatRow: View {
     }
 
     private var subtitle: String {
+        guard !chat.isNotes else { return "just you" }
         let people = chat.members == 2 ? "direct" : "\(chat.members) people"
         return chat.isMeeting ? "meeting · \(people)" : people
     }
@@ -241,15 +242,15 @@ private struct ConversationView: View {
     /// One message. Lifted out of the list because the type checker gives up on
     /// an expression this size, not because it is a view of its own.
     private func row(
-        _ message: Message,
-        at index: Int,
+        _ line: Message.Line,
         names: [String: String],
         receipted: Message.ID?,
         scroll: ScrollViewProxy
     ) -> some View {
-        MessageView(
+        let message = line.message
+        return MessageView(
             message: message,
-            heads: Message.heads(message, after: index > 0 ? model.messages[index - 1] : nil),
+            heads: line.heads,
             theme: theme,
             receipted: message.id == receipted,
             downloads: model.downloads,
@@ -278,6 +279,8 @@ private struct ConversationView: View {
         // for every message.
         let names = model.names
         let receipted = Conversation.receipted(in: model.messages, readUpTo: model.readUpTo)
+        // Paired here, not inside the loop: see `Message.lines`.
+        let lines = Message.lines(model.messages)
         return ScrollViewReader { scroll in
             ScrollView {
                 // Lazy, which only works because the watcher below ignores a
@@ -297,8 +300,8 @@ private struct ConversationView: View {
                     if model.loading, model.messages.isEmpty, model.pending.isEmpty {
                         MessageSkeleton(theme: theme)
                     }
-                    ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, message in
-                        row(message, at: index, names: names, receipted: receipted, scroll: scroll)
+                    ForEach(lines) { line in
+                        row(line, names: names, receipted: receipted, scroll: scroll)
                     }
                     ForEach(model.pending) { entry in
                         PendingView(

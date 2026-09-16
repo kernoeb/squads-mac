@@ -65,6 +65,29 @@ extension Message {
         guard Calendar.current.isDate(previous.at, inSameDayAs: message.at) else { return true }
         return message.at.timeIntervalSince(previous.at) > groupGap
     }
+
+    /// A message and whether it starts a run, decided together.
+    struct Line: Identifiable {
+        let message: Message
+        let heads: Bool
+        var id: Message.ID { message.id }
+    }
+
+    /// Every message paired with whether it heads a run, in one pass.
+    ///
+    /// Worked out before the list is built, never looked up while building it.
+    /// A lazy list makes a row when the reader scrolls to it, which can be long
+    /// after the array that row's place came from, and reaching back into the
+    /// live one by that place reads past its end the moment a message has been
+    /// deleted.
+    static func lines(_ messages: [Message]) -> [Line] {
+        messages.enumerated().map { index, message in
+            Line(
+                message: message,
+                heads: heads(message, after: index > 0 ? messages[index - 1] : nil)
+            )
+        }
+    }
 }
 
 /// A document shared in a message.
