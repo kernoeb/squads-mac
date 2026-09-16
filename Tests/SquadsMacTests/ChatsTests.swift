@@ -9,6 +9,29 @@ struct ChatsTests {
         Chat(id: id, title: id, members: 2, kind: "chat", unread: unread)
     }
 
+    @Test("Notes is at the top of the list, though no fetch ever returns it")
+    func putsNotesFirst() {
+        let list = Chats.withNotes([chat("a", unread: false)])
+
+        #expect(list.first?.id == "48:notes")
+        #expect(list.first?.isNotes == true)
+        #expect(list.map(\.id) == ["48:notes", "a"])
+    }
+
+    /// The row is written to the cache with the rest and comes back from it, so
+    /// adding it again must not leave two.
+    @Test("adding Notes to a list that already has it changes nothing")
+    func addsNotesOnce() {
+        let once = Chats.withNotes([chat("a", unread: false)])
+
+        #expect(Chats.withNotes(once).map(\.id) == once.map(\.id))
+    }
+
+    @Test("an ordinary chat is not Notes")
+    func tellsNotesApart() {
+        #expect(chat("a", unread: false).isNotes == false)
+    }
+
     @Test("the chat on screen does not come back unread from a refresh")
     func openStaysRead() {
         // What the service still says, because the receipt has not landed yet.

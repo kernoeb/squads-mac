@@ -12,6 +12,7 @@ struct Chat: Identifiable, Equatable, Sendable {
     var people: [Person] = []
 
     var isMeeting: Bool { kind == "meeting" }
+    var isNotes: Bool { kind == Chats.notesKind }
 
     /// One other member. Enough to draw a face: the ID fetches the photo, the
     /// name is what the initials fall back to.
@@ -59,6 +60,23 @@ final class Chats: ObservableObject {
         all = rows
     }
 
+    /// Your own Notes chat, which `chats list` never returns.
+    ///
+    /// Teams keeps it apart from the others and the CLI addresses it by a fixed
+    /// id of its own. Every ordinary command takes that id — `chats messages`,
+    /// `send`, `reply`, `delete` all answer for it — so once the row is in the
+    /// list it behaves like any other chat.
+    nonisolated static let notesKind = "notes"
+    nonisolated static let notes = Chat(
+        id: "48:notes", title: "Notes", members: 1, kind: notesKind, unread: false
+    )
+
+    /// The list with Notes at the top of it. Idempotent, because the row is
+    /// written to the cache along with the rest and comes back from it.
+    nonisolated static func withNotes(_ chats: [Chat]) -> [Chat] {
+        [notes] + chats.filter { $0.id != notes.id }
+    }
+
     func load() async {
         loading = true
         defer { loading = false }
@@ -71,7 +89,9 @@ final class Chats: ObservableObject {
             let fetched = try await CLI.json([Chat].self, ["chats", "list", "--with-members"])
             let unreceipted = open.map { receipts[$0] == .failed } ?? false
             let fresh = Set(marked.filter { $0.value > asked }.keys)
-            all = Self.reconciled(fetched, keeping: fresh, open: open, unreceipted: unreceipted)
+            all = Self.withNotes(
+                Self.reconciled(fetched, keeping: fresh, open: open, unreceipted: unreceipted)
+            )
             marked = marked.filter { fresh.contains($0.key) }
             error = nil
             ChatsCache.keep(all)
@@ -100,7 +120,7 @@ final class Chats: ObservableObject {
         guard let rows = await Self.cached() else { return }
         // Again: the fetch can land while the file is being read.
         guard all.isEmpty else { return }
-        all = Self.restored(rows)
+        all = Self.withNotes(Self.restored(rows))
     }
 
     /// Off the main actor: this reads a file and decodes it.
