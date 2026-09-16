@@ -11,6 +11,13 @@ enum Banner {
     /// Off the corner of the screen, clear of the menu bar.
     static let margin: CGFloat = 14
     static let radius: CGFloat = 12
+    /// How much of the theme's own colour goes over the blur.
+    ///
+    /// Much less than the window uses. The window is a page you read for
+    /// minutes and its wash is what keeps a bright wallpaper off the text; a
+    /// card carries two lines for five seconds, and thinning it is the whole
+    /// difference between frosted glass and a grey box.
+    static let wash = 0.26
     /// How long a card takes to slide in or fade out.
     static let ease: TimeInterval = 0.28
 
@@ -71,9 +78,11 @@ final class BannerWindow {
         ]
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        // The shadow is taken from what is actually drawn, which is how a
-        // rounded card gets a rounded shadow instead of a square one.
-        panel.hasShadow = true
+        // No shadow. macOS traces one from the alpha of what is drawn, so each
+        // card in the stack is an island with a shadow of its own, and the card
+        // below sits in it — through glass this thin, that reads as a grey
+        // second card. The hairline round each card is what separates them.
+        panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
@@ -121,7 +130,6 @@ final class BannerWindow {
         let at = Banner.chosen(notifier.screen, among: screens.map(\.localizedName))
         let screen = screens[min(at, screens.count - 1)]
         panel.setFrame(Banner.frame(in: screen.visibleFrame, for: count), display: true)
-        panel.invalidateShadow()
     }
 
     private func after(_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) {
@@ -204,7 +212,7 @@ private struct BannerCard: View {
     private var background: some View {
         ZStack {
             Glass(material: .popover)
-            theme.background.opacity(theme.glassWash)
+            theme.background.opacity(Banner.wash)
         }
         .clipShape(shape)
         .overlay { shape.strokeBorder(theme.rule, lineWidth: 1) }
