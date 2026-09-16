@@ -3,10 +3,11 @@
 Where SquadsMac stands against `squads-cli`, which does the work, and against
 `squads-app`, the Android client that got there first.
 
-The app calls fifteen CLI commands today: `chats list`, `chats messages`,
+The app calls seventeen CLI commands today: `chats list`, `chats messages`,
 `chats send`, `chats reply`, `chats read`, `chats receipts`, `chats react`,
-`chats reactions`, `chats download-file`, `chats download-image`, `emoji list`,
-`emoji image`, `users me`, `users photo`, and the long-lived `watch`.
+`chats reactions`, `chats delete`, `chats download-file`, `chats download-image`,
+`emoji list`, `emoji image`, `users me`, `users photo`, `auth login`, and the
+long-lived `watch`.
 
 ## Possible today
 
@@ -18,14 +19,18 @@ The CLI already does these. Only the window is missing.
 | Send attachments | `chats send --attachments` | Files can be downloaded but not sent |
 | Start a chat | `chats create`, `chats send --to` | You can only talk in chats that already exist |
 | Search | `search`, `chats list --search` | squads-app has a search screen |
-| Mentions | `chats mentions`, `feed --mentions-only` | Nothing says you were mentioned |
+| Mentions | `chats mentions`, `feed --mentions-only` | A mention raises a banner as it lands. There is nowhere to see the ones you missed |
 | Mail and calendar | `mail`, `calendar` | squads-app has both. Whether this app should is a decision, not a gap |
 
 ## Needs the CLI first
 
 - **Sending typing indicators.** Neither project can send a `Control/Typing`
   message, so nobody sees you composing. Both parse it on the way in.
-- **Editing and deleting your own messages.** No command for either.
+- **Editing your own messages.** No command anywhere in the CLI, and Graph
+  does not edit a chat message the way it sends one. Receiving an edit already
+  works: the stream carries `message_update` and `Conversation.update` marks the
+  message edited. Only sending one is missing, and the up-arrow that opens your
+  last message for editing cannot land before it.
 
 ## The largest hole
 
