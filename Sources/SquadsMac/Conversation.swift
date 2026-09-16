@@ -117,6 +117,23 @@ struct FetchedMessage: Decodable {
     struct Properties: Decodable {
         let files: [File]?
         let emotions: [Emotion]?
+        /// When the message was deleted, in epoch milliseconds. Teams does not
+        /// take a deleted message out of the thread: it leaves it there with no
+        /// content and stamps this. Absent or zero on one that is still there.
+        let deletetime: Int64?
+
+        private enum Key: String, CodingKey { case files, emotions, deletetime }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            files = try c.decodeIfPresent([File].self, forKey: .files)
+            emotions = try c.decodeIfPresent([Emotion].self, forKey: .emotions)
+            // A number here, but not worth failing a whole fetch over: a thread
+            // that will not decode is a chat that will not open.
+            let number = (try? c.decodeIfPresent(Int64.self, forKey: .deletetime)) ?? nil
+            let text = (try? c.decodeIfPresent(String.self, forKey: .deletetime)) ?? nil
+            deletetime = number ?? text.flatMap { Int64($0) }
+        }
     }
 
     /// One reaction as Teams stores it: a key and everyone who used it.
@@ -375,7 +392,7 @@ final class Conversation: ObservableObject {
         let rows = try await CLI.json(
             [FetchedMessage].self, ["chats", "messages", chat, "--limit", String(depth)]
         )
-        return Message.ordered(rows.map { convert($0, me: me) })
+        return Message.ordered(rows.filter { !deleted($0) }.map { convert($0, me: me) })
     }
 
     /// Holds a chat's messages for the next time it is opened, dropping the
@@ -396,7 +413,10 @@ final class Conversation: ObservableObject {
         }
         switch event {
         case .message(let post):
-            append(post)
+            // A delete arrives as a message of its own, emptied, as well as an
+            // update. Appending that puts back the row just taken away, and the
+            // update behind it takes it away again — the message blinks.
+            Self.deletes(post) ? drop(post.id) : append(post)
         case .messageUpdate(let post):
             update(post)
         case .typing(_, let from):
@@ -424,6 +444,12 @@ final class Conversation: ObservableObject {
     /// line before the fetch filled it in.
     private func remember(_ event: StreamEvent) {
         guard case .message(let post) = event, let known = cache[post.chat] else { return }
+        // A delete reaches a chat off screen the same way, and the cache is what
+        // that chat paints from next time it is opened.
+        guard !Self.deletes(post) else {
+            keep(known.filter { $0.id != post.id }, for: post.chat)
+            return
+        }
         guard let next = Self.appended(post, to: known, mine: post.fromMRI == me) else { return }
         keep(next, for: post.chat)
     }
@@ -477,7 +503,21 @@ final class Conversation: ObservableObject {
     /// A reaction arrives as an update carrying the message's own text, so the
     /// words have to be compared: marking the message "edited" for a reaction
     /// says someone rewrote it when nobody did.
+    /// Takes a message off screen, wherever the news came from. Nothing to do
+    /// when it was never there: your own delete has already removed it.
+    private func drop(_ id: Message.ID) {
+        guard let at = messages.firstIndex(where: { $0.id == id }) else { return }
+        messages.remove(at: at)
+        if let chat { keep(messages, for: chat) }
+    }
+
     private func update(_ post: StreamEvent.Post) {
+        // Someone deleting, here or on their phone. Before the lookup below,
+        // which would give up on a message this window has already dropped.
+        if Self.deletes(post) {
+            drop(post.id)
+            return
+        }
         guard let at = messages.firstIndex(where: { $0.id == post.id }) else { return }
         if Self.rewrites(post.text, of: messages[at]) {
             messages[at].blocks = Self.blocks(of: post)
@@ -492,6 +532,16 @@ final class Conversation: ObservableObject {
     /// flattened text runs the quote's author into the line below it.
     nonisolated static func blocks(of post: StreamEvent.Post) -> [HTMLBlock] {
         post.html.isEmpty ? HTMLText.plain(post.text) : HTMLText.render(post.html)
+    }
+
+    /// Whether this update is a deletion.
+    ///
+    /// The stream carries no stamp for one — the CLI puts `deletetime` on a
+    /// fetched message but not on a watch line — so a message emptied is the
+    /// only sign there is. Nothing else empties one: a reaction arrives as an
+    /// update carrying the message's own words.
+    nonisolated static func deletes(_ post: StreamEvent.Post) -> Bool {
+        blocks(of: post).isEmpty
     }
 
     /// Whether an update's text is a new version of the message, rather than
@@ -591,6 +641,31 @@ final class Conversation: ObservableObject {
         // What Teams stored, which is also everyone else's reactions arriving
         // since. The optimistic chip is replaced by the real one.
         refreshReactions(of: id)
+    }
+
+    /// Whether a message can be deleted: yours, and still on screen. Teams
+    /// refuses anyone else's, and the window should not offer what it cannot do.
+    nonisolated static func deletable(_ id: Message.ID, in messages: [Message]) -> Bool {
+        messages.first { $0.id == id }?.mine == true
+    }
+
+    /// Deletes one of your own messages.
+    ///
+    /// The row goes at once and Teams is told afterwards, the way a reaction
+    /// does. A delete that failed puts the message back: leaving a hole where
+    /// something you wrote is still on everyone else's screen is the worse lie.
+    func remove(_ id: Message.ID) async {
+        guard let chat, Self.deletable(id, in: messages) else { return }
+        guard let at = messages.firstIndex(where: { $0.id == id }) else { return }
+        let gone = messages.remove(at: at)
+        keep(messages, for: chat)
+        do {
+            _ = try await CLI.run(["chats", "delete", chat, id])
+        } catch {
+            messages = Message.ordered(messages + [gone])
+            keep(messages, for: chat)
+            self.error = error.localizedDescription
+        }
     }
 
     /// The reactions after your click, before Teams has been told.
@@ -807,6 +882,15 @@ final class Conversation: ObservableObject {
         case .image:
             return ""
         }
+    }
+
+    /// Whether Teams has deleted this message.
+    ///
+    /// Deleting does not take it out of the thread. It stays, emptied, with the
+    /// time it went, so a fetch after a delete draws a row carrying a name, a
+    /// timestamp and nothing at all underneath.
+    nonisolated static func deleted(_ raw: FetchedMessage) -> Bool {
+        (raw.properties?.deletetime ?? 0) > 0
     }
 
     nonisolated static func convert(_ raw: FetchedMessage, me: String?) -> Message {

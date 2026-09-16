@@ -235,6 +235,26 @@ struct ConversationTests {
         #expect(model.cache[elsewhere]?.count == 2)
     }
 
+    /// A delete arrives as an emptied message of its own, not only as an update.
+    /// Appending that puts the row back a moment after it was taken away, and
+    /// the update behind it takes it away again: the message blinks.
+    @Test("an emptied message takes the row out rather than putting one back")
+    @MainActor
+    func takesADeleteOutOfTheCache() {
+        let elsewhere = "19:b@thread.v2"
+        let model = Conversation()
+        model.cache[elsewhere] = [
+            message(id: "1893466931442", text: "before", at: Date(), mine: false),
+            message(id: "1893466931500", text: "gone soon", at: Date(), mine: true),
+        ]
+
+        var emptied = post(chat: elsewhere, id: "1893466931500", text: "")
+        emptied.html = ""
+        model.apply(.message(emptied))
+
+        #expect(model.cache[elsewhere]?.map(\.id) == ["1893466931442"])
+    }
+
     /// One message is not a conversation: a cache holding nothing else would
     /// paint a chat of one line before the fetch filled it in.
     @Test("a chat never read is not cached from one message")
@@ -255,6 +275,66 @@ struct ConversationTests {
             text: text,
             html: "<p>\(text)</p>"
         )
+    }
+
+    @Test("a message Teams has deleted is not a row")
+    func dropsATombstone() throws {
+        // Deleting empties the message and stamps the time; it stays in the
+        // thread. Shaped after a real one, with the ids made up.
+        let json = """
+        {"id": "1789380493215", "content": "", "from": "8:orgid:1",
+         "imDisplayName": "Someone",
+         "composeTime": "2026-09-14T10:08:13.2150000Z",
+         "properties": {"edittime": 0, "files": null, "emotions": null,
+                        "deletetime": 1789380496796, "systemdelete": false}}
+        """
+
+        let raw = try JSONDecoder().decode(FetchedMessage.self, from: Data(json.utf8))
+
+        #expect(Conversation.deleted(raw))
+    }
+
+    @Test("a message still in the thread is not one, stamped nought or not at all")
+    func keepsALiveMessage() throws {
+        let stamped = """
+        {"id": "1", "content": "<p>hi</p>", "properties": {"deletetime": 0}}
+        """
+        let bare = #"{"id": "1", "content": "<p>hi</p>"}"#
+
+        for json in [stamped, bare] {
+            let raw = try JSONDecoder().decode(FetchedMessage.self, from: Data(json.utf8))
+            #expect(!Conversation.deleted(raw))
+        }
+    }
+
+    @Test("an update that empties a message is a delete arriving live")
+    func readsALiveDelete() {
+        let post = StreamEvent.Post(
+            chat: "19:room", id: "1", from: "Someone", fromMRI: "8:orgid:1",
+            at: Date(timeIntervalSince1970: 1_000), text: "", html: ""
+        )
+        var spoken = post
+        spoken.text = "still here"
+
+        #expect(Conversation.deletes(post))
+        #expect(!Conversation.deletes(spoken))
+    }
+
+    @Test("only your own message offers a delete")
+    func deletesOnlyYourOwn() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let rows = [
+            message(id: "1", text: "mine", at: now, mine: true),
+            message(id: "2", text: "theirs", at: now, mine: false),
+        ]
+
+        #expect(Conversation.deletable("1", in: rows))
+        #expect(!Conversation.deletable("2", in: rows))
+    }
+
+    @Test("a message already gone cannot be deleted twice")
+    func deletesNothingMissing() {
+        #expect(!Conversation.deletable("1", in: []))
     }
 
     private func message(id: String, text: String, at: Date, mine: Bool) -> Message {

@@ -238,6 +238,41 @@ private struct ConversationView: View {
         }
     }
 
+    /// One message. Lifted out of the list because the type checker gives up on
+    /// an expression this size, not because it is a view of its own.
+    private func row(
+        _ message: Message,
+        at index: Int,
+        names: [String: String],
+        receipted: Message.ID?,
+        scroll: ScrollViewProxy
+    ) -> some View {
+        MessageView(
+            message: message,
+            heads: Message.heads(message, after: index > 0 ? model.messages[index - 1] : nil),
+            theme: theme,
+            receipted: message.id == receipted,
+            downloads: model.downloads,
+            names: names,
+            reveal: { file in Task { await model.reveal(file) } },
+            react: { key in Task { await model.react(to: message.id, key: key) } },
+            reply: {
+                // Read before the bar appears: it takes height from the list,
+                // and the reader at the end would otherwise go under the
+                // composer.
+                let carry = watch.atEnd
+                model.reply(to: message.id)
+                guard carry else { return }
+                Task { @MainActor in
+                    scroll.scrollTo(Self.bottom, anchor: .bottom)
+                }
+            },
+            remove: { Task { await model.remove(message.id) } }
+        )
+        .equatable()
+        .id(message.id)
+    }
+
     private var messages: some View {
         // Built once for the whole list: inside the loop it would be rebuilt
         // for every message.
@@ -263,29 +298,7 @@ private struct ConversationView: View {
                         MessageSkeleton(theme: theme)
                     }
                     ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, message in
-                        MessageView(
-                            message: message,
-                            heads: Message.heads(message, after: index > 0 ? model.messages[index - 1] : nil),
-                            theme: theme,
-                            receipted: message.id == receipted,
-                            downloads: model.downloads,
-                            names: names,
-                            reveal: { file in Task { await model.reveal(file) } },
-                            react: { key in Task { await model.react(to: message.id, key: key) } },
-                            reply: {
-                                // Read before the bar appears: it takes height
-                                // from the list, and the reader at the end
-                                // would otherwise go under the composer.
-                                let carry = watch.atEnd
-                                model.reply(to: message.id)
-                                guard carry else { return }
-                                Task { @MainActor in
-                                    scroll.scrollTo(Self.bottom, anchor: .bottom)
-                                }
-                            }
-                        )
-                        .equatable()
-                        .id(message.id)
+                        row(message, at: index, names: names, receipted: receipted, scroll: scroll)
                     }
                     ForEach(model.pending) { entry in
                         PendingView(
@@ -322,10 +335,14 @@ private struct ConversationView: View {
             // messages arriving afterwards are worth watching travel there.
             // The anchor is claimed when the first of them lands, not when the
             // chat changes: opening one empties the list before it fills it.
-            .onChange(of: model.messages.count) { _, count in
+            .onChange(of: model.messages.count) { before, count in
                 let landing = anchored != model.chat
                 if count > 0 { anchored = model.chat }
                 guard landing else {
+                    // A message arriving carries the reader to the end. One
+                    // being deleted must not: the list got shorter, and nobody
+                    // asked to be taken anywhere.
+                    guard count > before else { return }
                     withAnimation(.easeOut(duration: 0.2)) {
                         scroll.scrollTo(Self.bottom, anchor: .bottom)
                     }
@@ -608,9 +625,14 @@ private struct MessageView: View, Equatable {
     let reveal: (Attachment) -> Void
     let react: (String) -> Void
     let reply: () -> Void
+    let remove: () -> Void
 
     @State private var hovered = false
     @State private var picking = false
+    /// Deleting is outward-facing and cannot be taken back, so it is asked
+    /// rather than done. The dialog also keeps the row's buttons up while it
+    /// is open, the way the reaction picker does.
+    @State private var confirming = false
     /// Latched on the first hover. Text selected here stays selected when the
     /// pointer moves away, which is where ⌘C is usually pressed from.
     @State private var selectable = false
@@ -690,7 +712,7 @@ private struct MessageView: View, Equatable {
     /// the picker it opened is still up.
     @ViewBuilder
     private var actions: some View {
-        if hovered || picking {
+        if hovered || picking || confirming {
             HStack(spacing: 4) {
                 Button(action: reply) {
                     chip("arrowshape.turn.up.left")
@@ -707,6 +729,24 @@ private struct MessageView: View, Equatable {
                     ReactionPicker(theme: theme) { key in
                         picking = false
                         react(key)
+                    }
+                }
+                // Only your own. Teams refuses anyone else's, and a button that
+                // always answers no is worse than no button.
+                if message.mine {
+                    Button { confirming = true } label: {
+                        chip("trash")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Delete")
+                    .confirmationDialog(
+                        "Delete this message?",
+                        isPresented: $confirming
+                    ) {
+                        Button("Delete", role: .destructive) { remove() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Everyone in the chat loses it. You cannot undo this.")
                     }
                 }
             }
