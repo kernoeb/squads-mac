@@ -119,13 +119,25 @@ another member's marker — not the chat list, not the thread's own member list.
 all, and `Conversation` takes the later of that and the live `read` event.
 Direct chats only: in a group, one member being ahead is not "read".
 
-**Presence has no fetch, and could not have one.** Graph answers this token
-with 403 for `users presence`, so the push stream is the only source. It is
-also enough: the CLI subscribes when the watch starts and Teams replies with
-the state of all 100 subscribed people in the same millisecond, so the stream
-is both the snapshot and the updates. That burst is why `Presences` keeps an
-object per person, the way `Avatars` does — one published dictionary would
-redraw every row in the list a hundred times in one tick.
+**Nobody sees you unless the window says so.** Teams reads your availability
+off the clients reporting activity for you, and this is not one of them: the
+report the web client sends answers 404 for this token, and the endpoint list
+behind it answers 410 Gone. What works is stating an availability outright, the
+way the Teams menu does, and the service then holds it until something replaces
+it — so `MyPresence` claims Available once the session is up, and hands it back
+on quit and before the Mac sleeps. A force quit leaves it behind. `--set
+offline` is refused by the CLI because the service reads Offline as a reset,
+which would leave someone wanting to hide looking available.
+
+**Other people's presence has no fetch worth having.** Graph answers this token
+with 403 for `users presence`, and the presence service will answer for a list
+of people but says nothing when one of them changes, so the push stream is the
+only source. It is also enough: the CLI subscribes when the watch starts and
+Teams replies with the state of all 100 subscribed people in the same
+millisecond, so the stream is both the snapshot and the updates. That burst is
+why `Presences` keeps an object per person, the way `Avatars` does — one
+published dictionary would redraw every row in the list a hundred times in one
+tick.
 
 **Only one event on the stream speaks for you.** `unread` carries your own read
 marker, from the frame Teams sends about the conversation. A `read` event is a

@@ -68,6 +68,11 @@ final class Session: ObservableObject {
         // is the socket handing over the backlog the launch fetch already has.
         Notifier.shared.arm()
 
+        // Nothing the window runs reports activity, so until this the company
+        // sees you offline while this is the only client you have open.
+        MyPresence.claim()
+        MyPresence.followSleep()
+
         // Now the list is on screen and `me` is known, read the top of it in
         // the background so the first chat opened is already there.
         conversation.prefetch(chats.all.map(\.id))
@@ -100,9 +105,11 @@ final class Session: ObservableObject {
         await begin()
     }
 
-    /// Kills the watch child. Called on the way out, where nothing else will.
+    /// Kills the watch child and gives your availability back to Teams. Called
+    /// on the way out, where nothing else will.
     func stop() {
         stream.stop()
+        MyPresence.release()
     }
 
     /// Your own MRI, so the list and the conversation can tell your messages

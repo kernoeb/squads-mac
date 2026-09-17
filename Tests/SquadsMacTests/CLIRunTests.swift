@@ -60,4 +60,39 @@ struct CLIRunTests {
         #expect(said.count == wanted)
         #expect(Set(said) == Set((0..<wanted).map { "line \($0)\n" }))
     }
+
+    /// `MyPresence.release()` lives here rather than in a suite of its own: it
+    /// runs a CLI of its own, and `SQUADS_CLI_BIN` is one setting for the
+    /// process, so the two cannot be pointed at stand-ins side by side.
+    @Test("the quit asks the CLI to hand your availability back, and waits")
+    func releaseWaitsForTheReset() throws {
+        let said = URL.temporaryDirectory.appending(path: "presence-\(UUID().uuidString)")
+        pointAt(try standIn("#!/bin/sh\necho \"$@\" > \"\(said.path)\"\n"))
+        MyPresence.release()
+        // It waited, so the file is written by the time it comes back.
+        let arguments = try String(contentsOf: said, encoding: .utf8)
+        #expect(arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+            == "users presence --set reset")
+    }
+
+    /// Off the main actor and with a cap of its own: the wait holds the thread
+    /// it runs on, and the real one is two seconds — long enough to starve the
+    /// timing tests that need the main thread while it does.
+    @Test("a CLI that hangs on the way out does not hold the quit")
+    func releaseGivesUp() throws {
+        pointAt(try standIn("#!/bin/sh\nsleep 30\n"))
+        let started = ContinuousClock.now
+        MyPresence.release(waitingUpTo: .milliseconds(200))
+        #expect(started.duration(to: .now) < .seconds(2))
+    }
+
+    /// An executable script standing in for the CLI.
+    private func standIn(_ body: String) throws -> String {
+        let path = URL.temporaryDirectory.appending(path: "cli-\(UUID().uuidString).sh")
+        try body.write(to: path, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755], ofItemAtPath: path.path
+        )
+        return path.path
+    }
 }
