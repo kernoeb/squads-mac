@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 220 tests, swift-testing (not XCTest)
+swift test                       # 224 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -65,6 +65,16 @@ pointer and dropped 40% of frames; it is now gated on a settled list. Text
 becomes selectable on first hover rather than always, because selectable text
 costs a focus responder per line and SwiftUI walks all of them on every redraw.
 Measure with the frame meter before and after, not with profiler sample shares.
+
+**Selectable text is a hosted AppKit view, and it asks for a layout.** Each
+run of selectable text gets one, and every SwiftUI update of it sets a font,
+which invalidates its intrinsic content size, which asks for another update. A
+few of those settle. Ninety-seven — one per row scrolled past, which is what
+latching selection on hover and never letting go leaves behind — never do: the
+main thread spins at 100% and the window stops answering. It is a freeze, not a
+crash, so nothing is written to `~/Library/Logs/DiagnosticReports`; `sample` on
+the live process is how it was read. `SelectionLatch` keeps the last three rows
+pointed at, and takes it back from the rest.
 
 **A pushed message is timed by its id.** Teams message ids are the compose time
 in epoch milliseconds (`Timestamp.inMessageID`). The `time` field on a watch line

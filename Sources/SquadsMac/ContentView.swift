@@ -221,6 +221,8 @@ private struct ConversationView: View {
     /// The chat whose first load has already been put at the bottom.
     @State private var anchored: Chat.ID?
     @StateObject private var watch = ScrollWatch()
+    /// One for the list, handed to every row.
+    @State private var latch = SelectionLatch()
 
     var body: some View {
         if model.chat == nil {
@@ -255,6 +257,7 @@ private struct ConversationView: View {
             receipted: message.id == receipted,
             downloads: model.downloads,
             names: names,
+            latch: latch,
             reveal: { file in Task { await model.reveal(file) } },
             react: { key in Task { await model.react(to: message.id, key: key) } },
             reply: {
@@ -365,6 +368,7 @@ private struct ConversationView: View {
             // it, and a prefetched chat has no count change either.
             .onChange(of: model.chat, initial: true) { _, _ in
                 anchored = nil
+                latch.clear()
                 watch.land()
                 scroll.scrollTo(Self.bottom, anchor: .bottom)
                 Task { @MainActor in scroll.scrollTo(Self.bottom, anchor: .bottom) }
@@ -625,6 +629,9 @@ private struct MessageView: View, Equatable {
     let downloads: [Attachment.ID: Conversation.Download]
     /// Names for the MRIs on the reactions, so a chip can say who.
     let names: [String: String]
+    /// Shared by every row of the list: it decides which of them keep their
+    /// text selectable. Left out of `==` because it is the same object for all.
+    let latch: SelectionLatch
     let reveal: (Attachment) -> Void
     let react: (String) -> Void
     let reply: () -> Void
@@ -636,8 +643,9 @@ private struct MessageView: View, Equatable {
     /// rather than done. The dialog also keeps the row's buttons up while it
     /// is open, the way the reaction picker does.
     @State private var confirming = false
-    /// Latched on the first hover. Text selected here stays selected when the
-    /// pointer moves away, which is where ⌘C is usually pressed from.
+    /// Latched on hover. Text selected here stays selected when the pointer
+    /// moves away, which is where ⌘C is usually pressed from, until a few more
+    /// rows have been pointed at and `SelectionLatch` takes it back.
     @State private var selectable = false
 
     var body: some View {
@@ -690,7 +698,9 @@ private struct MessageView: View, Equatable {
         .onHover { moved in
             guard !moved || ListMotion.settled else { return }
             hovered = moved
-            if moved { selectable = true }
+            guard moved else { return }
+            selectable = true
+            latch.take(message.id) { selectable = false }
         }
         .modifier(Selectable(on: selectable))
     }
@@ -807,6 +817,38 @@ private struct MessageView: View, Equatable {
             ? message.at.formatted(date: .omitted, time: .shortened)
             : message.at.formatted(date: .abbreviated, time: .shortened)
     }
+}
+
+/// Which rows keep their text selectable, newest first.
+///
+/// Selection is a hosted AppKit view per run of text, and each one asks for a
+/// layout of the whole list every time SwiftUI updates it. Latching a row on
+/// hover and never letting go left one per row scrolled past — 97 of them in
+/// the window that froze — and a pass that never settles: the main thread
+/// spins at 100% and the window stops answering. Only the last few rows
+/// pointed at keep theirs.
+@MainActor
+final class SelectionLatch {
+    /// Enough to cross a couple of rows on the way to ⌘C.
+    static let depth = 3
+
+    private var rows: [(id: Message.ID, drop: () -> Void)] = []
+
+    /// Give this row the latch, and take it from the oldest one over the depth.
+    func take(_ id: Message.ID, drop: @escaping () -> Void) {
+        guard rows.last?.id != id else { return }
+        rows.removeAll { $0.id == id }
+        rows.append((id, drop))
+        while rows.count > Self.depth {
+            rows.removeFirst().drop()
+        }
+    }
+
+    /// Another chat. Its rows are gone, and so are the closures into them.
+    func clear() { rows.removeAll() }
+
+    /// How many rows hold it. For the tests.
+    var held: Int { rows.count }
 }
 
 /// Selectable text costs a focus responder per line, and SwiftUI walks all of
