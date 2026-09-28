@@ -22,6 +22,32 @@ struct OutboxTests {
         #expect(HTMLText.markup("one\n\ntwo") == "<p>one</p><p>two</p>")
     }
 
+    @Test("a URL goes out as a link, with the text around it kept")
+    func linksAURL() {
+        #expect(
+            HTMLText.markup("see https://example.com/a?b=1&c=2 now")
+                == "<p>see <a href=\"https://example.com/a?b=1&amp;c=2\">https://example.com/a?b=1&amp;c=2</a> now</p>"
+        )
+    }
+
+    @Test("a bare domain goes out as a link too")
+    func linksABareDomain() {
+        #expect(
+            HTMLText.markup("on example.com")
+                == "<p>on <a href=\"http://example.com\">example.com</a></p>"
+        )
+    }
+
+    @Test("a sent link comes back as a link run")
+    func rendersASentLink() {
+        let blocks = HTMLText.render(HTMLText.markup("https://example.com"))
+        guard case .paragraph(let runs) = blocks.first?.kind else {
+            Issue.record("no paragraph")
+            return
+        }
+        #expect(runs == [.link("https://example.com", "https://example.com")])
+    }
+
     @Test("nothing but whitespace makes no markup")
     func refusesEmpty() {
         #expect(HTMLText.markup("  \n\n ").isEmpty)

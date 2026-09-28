@@ -143,10 +143,34 @@ enum HTMLText {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .map { paragraph in
-                let lines = paragraph.components(separatedBy: "\n").map(escape)
+                let lines = paragraph.components(separatedBy: "\n").map(linked)
                 return "<p>" + lines.joined(separator: "<br />") + "</p>"
             }
             .joined()
+    }
+
+    private static let links = try? NSDataDetector(
+        types: NSTextCheckingResult.CheckingType.link.rawValue
+    )
+
+    /// Teams links a URL in its own composer, before sending, so the service
+    /// stores whatever arrives. Without the tag a URL lands as plain text.
+    private static func linked(_ line: String) -> String {
+        guard let links else { return escape(line) }
+        let whole = NSRange(line.startIndex..., in: line)
+        var out = ""
+        var from = line.startIndex
+        for match in links.matches(in: line, range: whole) {
+            guard let url = match.url,
+                  ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? ""),
+                  let range = Range(match.range, in: line)
+            else { continue }
+            out += escape(String(line[from..<range.lowerBound]))
+            let shown = escape(String(line[range]))
+            out += "<a href=\"\(escape(url.absoluteString))\">\(shown)</a>"
+            from = range.upperBound
+        }
+        return out + escape(String(line[from...]))
     }
 
     private static func escape(_ text: String) -> String {
