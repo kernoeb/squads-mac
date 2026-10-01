@@ -376,6 +376,14 @@ private struct ConversationView: View {
                 scroll.scrollTo(Self.bottom, anchor: .bottom)
                 Task { @MainActor in scroll.scrollTo(Self.bottom, anchor: .bottom) }
             }
+            // The strip above the composer takes a line from the list and
+            // hands it back, which the list itself never reports. A reader at
+            // the end is carried over it; one who has scrolled up is left
+            // alone.
+            .onChange(of: model.typing == nil) { _, _ in
+                guard watch.atEnd else { return }
+                Task { @MainActor in scroll.scrollTo(Self.bottom, anchor: .bottom) }
+            }
             // The list grew under a reader who was at its end, so carry them
             // with it. Images are what usually does it: they land after the
             // rows around them have already been laid out.
