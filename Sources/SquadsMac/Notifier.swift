@@ -246,6 +246,7 @@ final class Notifier: ObservableObject {
         let words = blocks.compactMap { block -> String? in
             switch block.kind {
             case .paragraph(let runs), .bullet(let runs): return runs.map(\.body).joined()
+            case .card(let inner): return summary(of: inner)
             case .image: return nil
             case .quote: return nil
             }

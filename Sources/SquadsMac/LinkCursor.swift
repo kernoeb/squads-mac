@@ -183,6 +183,12 @@ struct LinkCursor: ViewModifier {
             )
         case .code:
             return .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        case .tinted(_, let tint):
+            let font = NSFont.systemFont(
+                ofSize: tint.points(base: size), weight: tint.bold ? .semibold : .regular
+            )
+            guard tint.italic else { return font }
+            return NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
         case .plain, .link, .attachment:
             return .systemFont(ofSize: size)
         }

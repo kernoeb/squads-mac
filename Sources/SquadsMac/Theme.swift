@@ -63,6 +63,18 @@ extension Theme {
     }
 }
 
+extension Theme {
+    /// A colour a message asked for, as this theme can show it. A grey has no
+    /// meaning beyond light or dark, and black on the dark theme cannot be
+    /// read, so greys become the theme's own text or its dim tone.
+    func legible(_ hex: UInt32) -> Color? {
+        let channels = [hex >> 16 & 0xFF, hex >> 8 & 0xFF, hex & 0xFF].map(Int.init)
+        guard channels.max()! - channels.min()! < 16 else { return Color(hex: hex) }
+        let level = channels.reduce(0, +) / 3
+        return (40...215).contains(level) ? dim : nil
+    }
+}
+
 extension Color {
     init(hex: UInt32) {
         self.init(

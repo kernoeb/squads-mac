@@ -87,6 +87,36 @@ struct HTMLTextTests {
         ])
     }
 
+    @Test("a blockquote that quotes nobody is a card, drawn at full size")
+    func rendersCard() throws {
+        let html = try #require(messages.first { $0.id == "1893478206051" }?.content)
+        let blocks = HTMLText.render(html)
+        guard case .card(let inner) = blocks.first?.kind else {
+            Issue.record("first block is not a card: \(blocks.map(\.kind))")
+            return
+        }
+        #expect(blocks.count == 1)
+        #expect(inner.first?.kind == .paragraph([
+            .tinted("❋", Tint(style: "color:#D97757; font-size:20px")),
+            .plain(" "),
+            .tinted("Claude Code", Tint(style: "font-size:18px", bold: true)),
+        ]))
+        #expect(inner.last?.kind == .paragraph([
+            .tinted("sent with squads-cli", Tint(style: "color:#8b8b8b; font-size:12px")),
+        ]))
+    }
+
+    @Test("a span's colour and size reach the text, and close with the span")
+    func rendersTint() {
+        let blocks = HTMLText.render(
+            #"<p>a <span style="background-color:#fff;color:rgb(229, 57, 53)">red <b>bold</b></span> b</p>"#
+        )
+        let red = Tint(style: "color:#E53935")
+        #expect(blocks[0].kind == .paragraph([
+            .plain("a "), .tinted("red ", red), .tinted("bold", Tint(red, bold: true)), .plain(" b"),
+        ]))
+    }
+
     @Test("an emoji image becomes its character, a real one a picture")
     func rendersImages() {
         let emoji = HTMLText.render(
@@ -222,9 +252,21 @@ struct HTMLTextTests {
         blocks.flatMap { block -> [Inline] in
             switch block.kind {
             case .paragraph(let runs), .bullet(let runs): return runs
-            case .quote(_, let quoted): return self.runs(quoted)
+            case .quote(_, let quoted), .card(let quoted): return self.runs(quoted)
             case .image: return []
             }
         }
+    }
+}
+
+private extension Tint {
+    init(style: String, bold: Bool) {
+        self.init(style: style)
+        self.bold = bold
+    }
+
+    init(_ tint: Tint, bold: Bool) {
+        self = tint
+        self.bold = bold
     }
 }

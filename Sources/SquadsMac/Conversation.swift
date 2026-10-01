@@ -794,6 +794,8 @@ final class Conversation: ObservableObject {
             switch block.kind {
             case .paragraph(let runs), .bullet(let runs):
                 return runs.map(\.body).joined()
+            case .card(let inner):
+                return ownWords(inner)
             case .quote, .image:
                 return nil
             }
@@ -902,6 +904,8 @@ final class Conversation: ObservableObject {
             return runs.map(\.body).joined()
         case .quote(let author, let quoted):
             return ([author] + quoted.map(text(of:))).joined(separator: " ")
+        case .card(let inner):
+            return inner.map(text(of:)).joined(separator: " ")
         case .image:
             return ""
         }

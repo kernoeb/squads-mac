@@ -1100,6 +1100,17 @@ private struct BlockView: View {
             }
             .padding(.bottom, 2)
 
+        case .card(let inner):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(inner) { block in
+                    BlockView(block: block, theme: theme, album: album)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(theme.rule.opacity(0.35), in: Self.box)
+            .overlay(Self.box.strokeBorder(theme.rule))
+
         case .image(let picture):
             PictureView(picture: picture, theme: theme, album: album)
         }
@@ -1121,6 +1132,7 @@ private struct BlockView: View {
     }
 
     private static let size: CGFloat = 13.5
+    private static let box = RoundedRectangle(cornerRadius: 8, style: .continuous)
 }
 
 extension Inline {
@@ -1148,6 +1160,13 @@ extension Inline {
             return Text(run)
         case .attachment(let s):
             return Text("🖼 \(s)").foregroundColor(theme.dim)
+        case .tinted(let s, let tint):
+            var text = Text(s).font(.system(
+                size: tint.points(base: 13.5), weight: tint.bold ? .semibold : .regular
+            ))
+            if tint.italic { text = text.italic() }
+            if let color = tint.color.flatMap(theme.legible) { text = text.foregroundColor(color) }
+            return text
         }
     }
 }

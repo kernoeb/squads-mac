@@ -1,7 +1,7 @@
 import Foundation
 
 /// A styled run inside one line.
-enum Inline: Hashable {
+enum Inline: Hashable, Sendable {
     case plain(String)
     case bold(String)
     case italic(String)
@@ -9,6 +9,72 @@ enum Inline: Hashable {
     case link(String, String)
     /// A picture nobody can fetch: no source, or one no Teams host serves.
     case attachment(String)
+    /// Text the sender coloured or sized with a `style` of their own.
+    case tinted(String, Tint)
+}
+
+/// How the sender styled a run of text.
+struct Tint: Hashable, Sendable {
+    /// `0xRRGGBB`.
+    var color: UInt32?
+    /// CSS pixels, as Teams writes it. Teams draws its body text at 14.
+    var size: Double?
+    var bold = false
+    var italic = false
+
+    init(style: String?, color: String? = nil) {
+        self.color = color.flatMap(Self.color(css:))
+        for declaration in (style ?? "").split(separator: ";") {
+            let parts = declaration.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+            let value = parts[1].trimmingCharacters(in: .whitespaces).lowercased()
+            switch parts[0].trimmingCharacters(in: .whitespaces).lowercased() {
+            case "color": self.color = Self.color(css: value) ?? self.color
+            case "font-size": size = Self.pixels(css: value) ?? size
+            default: break
+            }
+        }
+    }
+
+    var isEmpty: Bool { color == nil && size == nil }
+
+    /// The inner style wins, the way CSS cascades.
+    func over(_ outer: Tint) -> Tint {
+        var merged = self
+        merged.color = color ?? outer.color
+        merged.size = size ?? outer.size
+        return merged
+    }
+
+    /// The size this run takes in a line whose own text is `base` points.
+    /// Clamped, so a message cannot fill the window with one word.
+    func points(base: CGFloat) -> CGFloat {
+        guard let size else { return base }
+        return base * CGFloat(min(max(size, 9), 28)) / 14
+    }
+
+    private static func color(css: String) -> UInt32? {
+        let css = css.trimmingCharacters(in: .whitespaces).lowercased()
+        if css.hasPrefix("#") {
+            var digits = String(css.dropFirst())
+            if digits.count == 3 { digits = digits.map { "\($0)\($0)" }.joined() }
+            guard digits.count == 6 else { return nil }
+            return UInt32(digits, radix: 16)
+        }
+        guard css.hasPrefix("rgb"), let open = css.firstIndex(of: "("),
+              let close = css.firstIndex(of: ")")
+        else { return nil }
+        let channels = css[css.index(after: open)..<close].split(separator: ",")
+            .prefix(3).compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard channels.count == 3 else { return nil }
+        return channels.reduce(0) { $0 << 8 | UInt32(min(max($1, 0), 255)) }
+    }
+
+    private static func pixels(css: String) -> Double? {
+        if css.hasSuffix("px") { return Double(css.dropLast(2)) }
+        if css.hasSuffix("pt") { return Double(css.dropLast(2)).map { $0 * 4 / 3 } }
+        return nil
+    }
 }
 
 /// An inline picture, and what it takes to fetch it.
@@ -60,12 +126,15 @@ struct Picture: Hashable {
 }
 
 /// A block of a rendered message.
-struct HTMLBlock: Identifiable {
+struct HTMLBlock: Identifiable, Sendable {
     enum Kind {
         case paragraph([Inline])
         case bullet([Inline])
         /// A reply quote. The author is empty on a forward.
         case quote(String, [HTMLBlock])
+        /// A blockquote that quotes nobody. Teams draws it as a box around the
+        /// sender's own words, which is how a card is sent.
+        case card([HTMLBlock])
         case image(Picture)
     }
 
@@ -80,7 +149,7 @@ extension HTMLBlock {
         blocks.flatMap { block -> [Picture] in
             switch block.kind {
             case .image(let picture): return [picture]
-            case .quote(_, let quoted): return pictures(in: quoted)
+            case .quote(_, let quoted), .card(let quoted): return pictures(in: quoted)
             case .paragraph, .bullet: return []
             }
         }
@@ -99,6 +168,7 @@ extension HTMLBlock.Kind: Equatable {
         case (.paragraph(let a), .paragraph(let b)): return a == b
         case (.bullet(let a), .bullet(let b)): return a == b
         case (.quote(let a, let x), .quote(let b, let y)): return a == b && x == y
+        case (.card(let a), .card(let b)): return a == b
         case (.image(let a), .image(let b)): return a == b
         default: return false
         }
@@ -197,6 +267,9 @@ enum HTMLText {
         private var italic = 0
         private var code = 0
         private var href: String?
+        /// One entry per open `span`, `font`, `b` or `strong`, so a closing tag
+        /// takes back exactly the style its own opening tag set.
+        private var tints: [Tint] = []
         private var inItem = false
 
         init(_ chars: [Character]) {
@@ -228,6 +301,9 @@ enum HTMLText {
             case "b", "strong":
                 flushRun()
                 bold += tag.closing ? -1 : 1
+                tint(tag)
+            case "span", "font":
+                tint(tag)
             case "i", "em":
                 flushRun()
                 italic += tag.closing ? -1 : 1
@@ -246,6 +322,22 @@ enum HTMLText {
             default:
                 break
             }
+        }
+
+        /// Teams wraps emoji and mentions in a bare `span`, so the run is only
+        /// cut where the style really changes.
+        private mutating func tint(_ tag: Tag) {
+            let before = styled
+            if tag.closing {
+                _ = tints.popLast()
+            } else if !tag.selfClosing {
+                tints.append(Tint(style: tag["style"], color: tag["color"]))
+            }
+            guard styled != before else { return }
+            let after = tints
+            tints = before.map { [$0] } ?? []
+            flushRun()
+            tints = after
         }
 
         /// Teams wraps every emoji in an `<img>` carrying the character itself
@@ -293,7 +385,11 @@ enum HTMLText {
                 return HTMLBlock(id: id, kind: kind)
             }
             guard !body.isEmpty || !author.isEmpty else { return }
-            blocks.append(.quote(author, body))
+            if author.isEmpty, tag["itemtype"] == nil {
+                blocks.append(.card(body))
+            } else {
+                blocks.append(.quote(author, body))
+            }
         }
 
         /// The characters inside the element just opened, with `i` left after
@@ -348,6 +444,10 @@ enum HTMLText {
                 runs.append(.link(body, href))
             } else if code > 0 {
                 runs.append(.code(body))
+            } else if var tint = styled {
+                tint.bold = bold > 0
+                tint.italic = italic > 0
+                runs.append(.tinted(body, tint))
             } else if bold > 0 {
                 runs.append(.bold(body))
             } else if italic > 0 {
@@ -355,6 +455,12 @@ enum HTMLText {
             } else {
                 runs.append(.plain(body))
             }
+        }
+
+        /// What the open tags add up to, if they set anything at all.
+        private var styled: Tint? {
+            let merged = tints.reduce(Tint(style: nil)) { $1.over($0) }
+            return merged.isEmpty ? nil : merged
         }
 
         private mutating func flushBlock() {
@@ -523,6 +629,8 @@ extension Inline {
     var body: String {
         switch self {
         case .plain(let s), .bold(let s), .italic(let s), .code(let s), .attachment(let s):
+            return s
+        case .tinted(let s, _):
             return s
         case .link(let s, _):
             return s
