@@ -40,7 +40,10 @@ struct ContentView: View {
             }
             .animation(.easeOut(duration: 0.15), value: lightbox.showing == nil)
         }
-        .task { await session.begin() }
+        .task {
+            await session.begin()
+            if let chat = ResizeDrill.chat { await session.select(chat) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .reloadChats)) { _ in
             Task { await session.resync() }
         }
@@ -434,6 +437,29 @@ final class ScrollWatch: ObservableObject {
 
     private var landingUntil: ContinuousClock.Instant?
 
+    /// Whether the reader was at the end when a live resize began. Rewrapping
+    /// re-estimates the lazy list's height every frame while the clip view
+    /// holds its top still, so the end drifts off and a short guess clamps the
+    /// reader to the top, over rows that were never drawn.
+    private var resizePinned = false
+
+    /// Lets go of a reader pinned by a resize once the list has stopped
+    /// changing height. A fixed window was not enough: the estimates kept
+    /// moving after it closed, and one short guess threw the reader to the top.
+    private var release: Task<Void, Never>?
+    private var releaseBy: ContinuousClock.Instant?
+    private nonisolated static let stillFor = Duration.milliseconds(300)
+    private nonisolated static let pinAtMost = Duration.seconds(3)
+
+    private func releaseWhenStill() {
+        release?.cancel()
+        release = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.stillFor)
+            guard !Task.isCancelled, let self else { return }
+            resizePinned = false
+        }
+    }
+
     /// Call when a chat is put on screen. Until it expires, a height change is
     /// answered even though the list is still moving, because the movement is
     /// ours rather than the reader's.
@@ -496,11 +522,32 @@ final class ScrollWatch: ObservableObject {
         guard let found = view.enclosingScrollView, found !== scroll else { return }
         forget()
         scroll = found
+        ResizeDrill.start(watching: found)
         guard let document = found.documentView else { return }
         document.postsFrameChangedNotifications = true
         found.contentView.postsBoundsChangedNotifications = true
+        found.contentView.postsFrameChangedNotifications = true
         let centre = NotificationCenter.default
         watching = [
+            centre.addObserver(
+                forName: NSWindow.willStartLiveResizeNotification, object: nil, queue: .main
+            ) { [weak self] note in
+                let window = (note.object as AnyObject?).map(ObjectIdentifier.init)
+                MainActor.assumeIsolated { self?.resizing(true, of: window) }
+            },
+            centre.addObserver(
+                forName: NSWindow.didEndLiveResizeNotification, object: nil, queue: .main
+            ) { [weak self] note in
+                let window = (note.object as AnyObject?).map(ObjectIdentifier.init)
+                MainActor.assumeIsolated { self?.resizing(false, of: window) }
+            },
+            // The viewport changing size does not make the list taller, so
+            // `grew` would never hear about it.
+            centre.addObserver(
+                forName: NSView.frameDidChangeNotification, object: found.contentView, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { if self?.resizePinned == true { self?.ask() } }
+            },
             centre.addObserver(
                 forName: NSView.boundsDidChangeNotification, object: found.contentView, queue: .main
             ) { [weak self] _ in MainActor.assumeIsolated { self?.remember() } },
@@ -516,6 +563,19 @@ final class ScrollWatch: ObservableObject {
         watching = []
     }
 
+    private func resizing(_ starts: Bool, of window: ObjectIdentifier?) {
+        guard let ours = scroll?.window, window == ObjectIdentifier(ours) else { return }
+        if starts {
+            release?.cancel()
+            releaseBy = nil
+            resizePinned = resizePinned || atEnd
+        } else if resizePinned {
+            releaseBy = ContinuousClock.now.advanced(by: Self.pinAtMost)
+            releaseWhenStill()
+            ask()
+        }
+    }
+
     private func remember() {
         ListMotion.moved()
         gap = distance() ?? gap
@@ -525,14 +585,22 @@ final class ScrollWatch: ObservableObject {
     /// someone who has scrolled up is left exactly where they were.
     private func grew() {
         guard let now = distance() else { return }
+        if resizePinned, let releaseBy {
+            if ContinuousClock.now < releaseBy { releaseWhenStill() } else { resizePinned = false }
+        }
         // A list standing still, or one we are landing ourselves. Rows realised
         // by the reader's own scroll make it taller, which reads exactly like a
         // message arriving, and answering that scrolls them back where they came
         // from.
-        guard landing || (ListMotion.settled && Self.follows(gap: gap, now: now)) else {
+        guard landing || resizePinned || (ListMotion.settled && Self.follows(gap: gap, now: now))
+        else {
             gap = now
             return
         }
+        ask()
+    }
+
+    private func ask() {
         guard !queued else { return }
         queued = true
         // AppKit posts the frame change from inside the layout pass that
@@ -540,7 +608,7 @@ final class ScrollWatch: ObservableObject {
         Task { @MainActor in
             queued = false
             follow += 1
-            Timing.mark("follow \(follow), gap \(Int(now))")
+            Timing.mark("follow \(follow), gap \(Int(distance() ?? 0))")
         }
     }
 

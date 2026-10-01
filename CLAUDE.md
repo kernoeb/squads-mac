@@ -25,9 +25,12 @@ gained the `unread` event and `content_html`. To package a branch build instead:
 SQUADS_CLI_BIN=/path/to/squads-cli/target/release/squads-cli ./build.sh
 ```
 
-Env vars the app reads: `SQUADS_CLI_BIN` (which CLI to use) and
+Env vars the app reads: `SQUADS_CLI_BIN` (which CLI to use),
 `SQUADS_MAC_TIMING` (stopwatch, body counts and a display-link frame meter, all
-written to stderr).
+written to stderr) and `SQUADS_MAC_RESIZE_DRILL` (a chat id: the window opens
+it, then resizes itself through a faked live resize and logs where the list
+stands on every frame). The drill never touches the pointer, so capture it with
+`screencapture -l <window id>` rather than by dragging the corner.
 
 ## What this is
 
