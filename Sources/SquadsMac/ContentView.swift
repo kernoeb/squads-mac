@@ -1019,7 +1019,7 @@ private struct ChatAvatar: View {
     /// The one other person, when the chat has exactly one. A group gets no
     /// dot: one member's state would stand for everyone's.
     private var alone: Chat.Person? {
-        guard chat.members == 2, !chat.isMeeting, chat.people.count == 1 else { return nil }
+        guard chat.isDirect, !chat.isMeeting, chat.people.count == 1 else { return nil }
         return chat.people.first
     }
 

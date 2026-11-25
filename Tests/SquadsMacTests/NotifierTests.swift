@@ -200,6 +200,16 @@ struct NotifierTests {
         #expect(nudge?.body == "hello")
     }
 
+    @Test("a one-to-one chat with a Teams app added names no group")
+    func directWithAppsNamesNoGroup() {
+        let id = "19:00000000-0000-0000-0000-00000000000a_00000000-0000-0000-0000-00000000000b@unq.gbl.spaces"
+        let nudge = Notifier.nudge(
+            from: post(chat: id), in: [chat(id, title: "Alice", members: 4)], hidingText: false
+        )
+
+        #expect(nudge?.group == nil)
+    }
+
     @Test("a group names itself as well, so you know where it landed")
     func namesTheGroup() {
         let nudge = Notifier.nudge(

@@ -232,7 +232,7 @@ final class Notifier: ObservableObject {
             chat: post.chat,
             who: post.from.isEmpty ? chat?.title ?? "Someone" : post.from,
             // Only a group needs naming: in a direct chat the sender is the chat.
-            group: (chat?.members ?? 0) > 2 ? chat?.title : nil,
+            group: chat?.isDirect == false ? chat?.title : nil,
             key: post.fromMRI,
             body: hidingText ? "New message" : (words.isEmpty ? "Sent an attachment" : words)
         )
