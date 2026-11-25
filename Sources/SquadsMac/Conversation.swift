@@ -387,13 +387,17 @@ final class Conversation: ObservableObject {
         prefetching = Task(priority: .background) { [weak self] in
             await Timing.step("prefetch, \(wanted.count) chats") {
                 await withTaskGroup(of: (Chat.ID, [Message])?.self) { group in
-                    for id in wanted {
+                    var queue = wanted[...]
+                    func next() {
+                        guard let id = queue.popFirst() else { return }
                         group.addTask(priority: .background) {
                             guard let read = try? await Self.read(id, me: mine) else { return nil }
                             return (id, read)
                         }
                     }
+                    for _ in 0..<Self.prefetchAtOnce { next() }
                     for await done in group {
+                        next()
                         guard let self, let (id, read) = done else { continue }
                         // Never over a chat opened since: that read is fresher.
                         guard self.cache[id] == nil else { continue }
@@ -404,9 +408,12 @@ final class Conversation: ObservableObject {
         }
     }
 
-    /// How many chats to read ahead. Each is a process and a round trip, so
-    /// this is a handful, not the list.
-    private static let prefetched = 3
+    /// How many chats to read ahead. A chat not read yet opens on the skeleton
+    /// for the 1.2 to 1.7s a fetch takes, and three left most of the list there.
+    private static let prefetched = 10
+
+    /// How many of those fetches run together, so launch is not ten processes.
+    private static let prefetchAtOnce = 3
 
     /// One conversation, off the main actor: this runs a process, decodes sixty
     /// messages and parses their HTML. Parsing here rather than at the call
