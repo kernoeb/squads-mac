@@ -517,26 +517,7 @@ final class ScrollWatch: ObservableObject {
                 follow += 1
             }
             self?.asking = false
-            self?.settleAtEnd()
         }
-    }
-
-    /// Moves the AppKit scroll view itself to the end once a landing is over.
-    /// The list can be left blank until the reader scrolls, and only a real
-    /// scroll, like theirs, redraws it, so one already at the end moves a point.
-    private func settleAtEnd() {
-        guard ListMotion.settled, let scroll, let document = scroll.documentView,
-            document.isFlipped
-        else { return }
-        let clip = scroll.contentView
-        let end = max(0, document.frame.height - clip.bounds.height)
-        let short = end - clip.bounds.origin.y
-        if abs(short) <= 0.5, end >= 1 {
-            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: end - 1))
-        }
-        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: end))
-        scroll.reflectScrolledClipView(clip)
-        Timing.mark("settled at end, was \(Int(short)) short")
     }
 
     /// Whether a landing is already asking, so two of them in a row — the chat
