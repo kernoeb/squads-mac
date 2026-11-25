@@ -105,6 +105,17 @@ struct NotifierTests {
         )
     }
 
+    @Test("a one-to-one chat with a Teams app added is still direct")
+    func directWithAppsCounts() {
+        let id = "19:00000000-0000-0000-0000-00000000000a_00000000-0000-0000-0000-00000000000b@unq.gbl.spaces"
+        #expect(
+            Notifier.concerns(
+                post(), chat: chat(id, title: "Alice", members: 4),
+                named: "Élise Varden", quietly: true
+            )
+        )
+    }
+
     @Test("a group talking among itself does not")
     func groupChatterDoesNot() {
         #expect(

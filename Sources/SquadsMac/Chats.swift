@@ -12,6 +12,9 @@ struct Chat: Identifiable, Equatable, Sendable {
     var people: [Person] = []
 
     var isMeeting: Bool { kind == "meeting" }
+    /// A one-to-one chat. Read off the id, which Teams gives that shape only:
+    /// the member count also holds any Teams app added to it.
+    var isDirect: Bool { id.hasSuffix("@unq.gbl.spaces") || members <= 2 }
     var isNotes: Bool { kind == Chats.notesKind }
 
     /// One other member. Enough to draw a face: the ID fetches the photo, the

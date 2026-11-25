@@ -134,7 +134,7 @@ final class Notifier: ObservableObject {
         _ post: StreamEvent.Post, chat: Chat?, named who: String, quietly: Bool
     ) -> Bool {
         guard quietly else { return true }
-        guard let chat, chat.members > 2 || chat.isMeeting else { return true }
+        guard let chat, !chat.isDirect || chat.isMeeting else { return true }
         // A name `users me` never gave would otherwise silence every group for
         // the whole session, which is the one failure nobody would notice.
         guard !who.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
