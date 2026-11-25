@@ -325,13 +325,13 @@ private struct ConversationView: View {
                 .background(ScrollPin(watch: watch))
             }
             .scrollContentBackground(.hidden)
-            // Nothing read yet, so the wait has a shape. Over the list rather
-            // than in it, where every scroll to the end moved it. A chat
-            // opened from the cache skips this: it already has its messages.
-            .overlay(alignment: .top) {
+            // Nothing read yet, so the wait has a shape, at the end where the
+            // messages will land. Over the list rather than in it, where every
+            // scroll to the end moved it. A cached chat already has its messages.
+            .overlay(alignment: .bottom) {
                 if model.loading, model.messages.isEmpty, model.pending.isEmpty {
                     MessageSkeleton(theme: theme)
-                        .padding(.top, 14)
+                        .padding(.bottom, 16)
                         .allowsHitTesting(false)
                 }
             }
