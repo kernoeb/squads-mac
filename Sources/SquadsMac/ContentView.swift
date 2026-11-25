@@ -201,7 +201,7 @@ private struct ChatRow: View {
 
     private var subtitle: String {
         guard !chat.isNotes else { return "just you" }
-        let people = chat.members == 2 ? "direct" : "\(chat.members) people"
+        let people = chat.isDirect ? "direct" : "\(chat.members) people"
         return chat.isMeeting ? "meeting · \(people)" : people
     }
 }
@@ -336,6 +336,9 @@ private struct ConversationView: View {
             // it is worth nothing below the fold. One hop, so the row it has to
             // scroll to has been laid out.
             .onChange(of: model.pending) { _, _ in
+                // The copy swaps for the real message mid-flight, and one
+                // animated hop over that can stop halfway up the list.
+                watch.land()
                 Task { @MainActor in
                     withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(Self.bottom, anchor: .bottom) }
                 }
@@ -352,6 +355,8 @@ private struct ConversationView: View {
                     // being deleted must not: the list got shorter, and nobody
                     // asked to be taken anywhere.
                     guard count > before else { return }
+                    // One hop can land past the rows realised and draw nothing.
+                    watch.land()
                     withAnimation(.easeOut(duration: 0.2)) {
                         scroll.scrollTo(Self.bottom, anchor: .bottom)
                     }
@@ -375,6 +380,14 @@ private struct ConversationView: View {
                 watch.land()
                 scroll.scrollTo(Self.bottom, anchor: .bottom)
                 Task { @MainActor in scroll.scrollTo(Self.bottom, anchor: .bottom) }
+            }
+            // A fetch lands long after the chat opened, and often swaps sixty
+            // cached rows for sixty fetched ones, so no count change follows.
+            // A reader at the end is landed again, or the list can draw blank.
+            .onChange(of: model.loading) { was, now in
+                guard was, !now, watch.atEnd else { return }
+                watch.land()
+                scroll.scrollTo(Self.bottom, anchor: .bottom)
             }
             // The strip above the composer takes a line from the list and
             // hands it back, which the list itself never reports. A reader at
