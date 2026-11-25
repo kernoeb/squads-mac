@@ -53,13 +53,17 @@ them. `ROADMAP.md` lists which CLI commands the app does not call yet.
 
 ## Things that will bite you
 
-**Scrolling is a three-way balance.** The message list is a `LazyVStack`, which
-only works because `ScrollWatch` ignores a list that is still moving
-(`ListMotion.settled`). A row realised by the reader's own scroll makes the list
-taller, which otherwise reads exactly like a message arriving, and the answer to
-that is a scroll — a loop. A chat opening is the exception: `watch.land()` opens
-a 600ms window where every height change is answered, because that movement is
-ours. Changing any one of the three breaks the other two.
+**The message list is an AppKit scroll view the app owns.** `ChatScroll` hosts
+one SwiftUI `MessageColumn` with every row laid out — a chat is sixty messages
+plus what arrives, so nothing is estimated. The column reports its height at
+the current width, and `ChatScroll` sets the document to it and holds the end
+in the same pass, before anything is drawn; it also holds it in `tile()` when
+the window or the composer changes size. Only the reader's own scroll unpins
+it. Do not go back to a lazy SwiftUI list steered from outside: it drew blank,
+answered a frame late and threw the reader to the top on a short estimate. The
+cost is resizing, which lays every row out again: about 250 slow frames over
+the resize drill against 107 for the lazy list, and 0 against 2 to 3 while
+scrolling.
 
 **Per-frame state changes are expensive.** Any state change dirties the view
 graph, and AppKit answers by asking SwiftUI for the window's minimum content

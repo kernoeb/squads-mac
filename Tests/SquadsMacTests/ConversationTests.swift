@@ -183,40 +183,6 @@ struct ConversationTests {
         #expect(Conversation.merged([], with: []).isEmpty)
     }
 
-    /// Images land after the rows are laid out, so the list gets taller once
-    /// the scroll has already happened.
-    @Test("a list that grows carries a reader at the end, and nobody else")
-    func followsTheEnd() {
-        // Reading the last message: the new height is followed.
-        #expect(ScrollWatch.follows(gap: 0, now: 180))
-        #expect(ScrollWatch.follows(gap: ScrollWatch.slack, now: 200))
-        // Scrolled up to read: left alone.
-        #expect(!ScrollWatch.follows(gap: ScrollWatch.slack + 1, now: 400))
-        #expect(!ScrollWatch.follows(gap: 900, now: 1100))
-        // Nothing grew, so there is nothing to follow.
-        #expect(!ScrollWatch.follows(gap: 0, now: 0))
-        #expect(!ScrollWatch.follows(gap: 40, now: 10))
-    }
-
-    /// The list can stop growing with the scroll past the rows it realised, and
-    /// then nothing is drawn. No height change follows, so the landing window
-    /// has to ask by itself.
-    @Test("a landing keeps asking for the end, then stops")
-    @MainActor
-    func landingAsksOnAClock() async throws {
-        let watch = ScrollWatch()
-        watch.land()
-        try await Task.sleep(for: ScrollWatch.landingTime / 2)
-        let asked = watch.follow
-        #expect(asked > 1)
-        // Well past the window, which is what stops it becoming a loop.
-        try await Task.sleep(for: ScrollWatch.landingTime)
-        #expect(watch.follow > asked)
-        let stopped = watch.follow
-        try await Task.sleep(for: ScrollWatch.landingTime / 2)
-        #expect(watch.follow == stopped)
-    }
-
     /// Opening a chat paints its cache first. A message that landed while you
     /// were reading somewhere else has to be in there, or the chat draws as it
     /// was before it arrived and the message drops in when the fetch lands.

@@ -119,6 +119,17 @@ extension Timing {
         worst = .zero
     }
 
+    /// Writes the frames counted so far under a name and starts again, so a
+    /// drill can say what one phase cost.
+    @MainActor
+    static func flushFrames(_ label: String) {
+        guard on else { return }
+        mark("\(label): frames \(frames), slow \(slow), worst \(msOf(worst))ms")
+        frames = 0
+        slow = 0
+        worst = .zero
+    }
+
     private static func msOf(_ duration: Duration) -> String {
         String(format: "%.1f", Double(duration.components.attoseconds) / 1e15
             + Double(duration.components.seconds) * 1000)

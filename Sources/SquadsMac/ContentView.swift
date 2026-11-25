@@ -221,9 +221,6 @@ private struct ConversationView: View {
     @ObservedObject var model: Conversation
     let theme: Theme
 
-    /// The chat whose first load has already been put at the bottom.
-    @State private var anchored: Chat.ID?
-    @StateObject private var watch = ScrollWatch()
     /// One for the list, handed to every row.
     @State private var latch = SelectionLatch()
 
@@ -237,180 +234,23 @@ private struct ConversationView: View {
             )
         } else {
             VStack(spacing: 0) {
-                messages
+                MessageList(model: model, theme: theme, latch: latch)
+                    // Nothing read yet, so the wait has a shape, at the end
+                    // where the messages will land. A cached chat skips it.
+                    .overlay(alignment: .bottom) {
+                        if model.loading, model.messages.isEmpty, model.pending.isEmpty {
+                            MessageSkeleton(theme: theme)
+                                .padding(.bottom, 16)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .onChange(of: model.chat) { _, _ in latch.clear() }
                 typingLine
                 Composer(model: model, theme: theme)
             }
-        }
-    }
-
-    /// One message. Lifted out of the list because the type checker gives up on
-    /// an expression this size, not because it is a view of its own.
-    private func row(
-        _ line: Message.Line,
-        names: [String: String],
-        receipted: Message.ID?,
-        scroll: ScrollViewProxy
-    ) -> some View {
-        let message = line.message
-        return MessageView(
-            message: message,
-            heads: line.heads,
-            theme: theme,
-            receipted: message.id == receipted,
-            downloads: model.downloads,
-            names: names,
-            latch: latch,
-            reveal: { file in Task { await model.reveal(file) } },
-            react: { key in Task { await model.react(to: message.id, key: key) } },
-            reply: {
-                // Read before the bar appears: it takes height from the list,
-                // and the reader at the end would otherwise go under the
-                // composer.
-                let carry = watch.atEnd
-                model.reply(to: message.id)
-                guard carry else { return }
-                Task { @MainActor in
-                    scroll.scrollTo(Self.bottom, anchor: .bottom)
-                }
-            },
-            remove: { Task { await model.remove(message.id) } }
-        )
-        .equatable()
-        .id(message.id)
-    }
-
-    private var messages: some View {
-        // Built once for the whole list: inside the loop it would be rebuilt
-        // for every message.
-        let names = model.names
-        let receipted = Conversation.receipted(in: model.messages, readUpTo: model.readUpTo)
-        // Paired here, not inside the loop: see `Message.lines`.
-        let lines = Message.lines(model.messages)
-        return ScrollViewReader { scroll in
-            ScrollView {
-                // Lazy, which only works because the watcher below ignores a
-                // list that is still moving: rows realised by your own scroll
-                // make it taller, which otherwise reads as a message arriving.
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if let error = model.error {
-                        Text(error)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color(hex: 0xE05561))
-                            .textSelection(.enabled)
-                            .padding(.horizontal, Row.side)
-                            .padding(.bottom, 12)
-                    }
-                    ForEach(lines) { line in
-                        row(line, names: names, receipted: receipted, scroll: scroll)
-                    }
-                    ForEach(model.pending) { entry in
-                        PendingView(
-                            entry: entry,
-                            author: model.myName,
-                            key: model.me ?? model.myName,
-                            heads: model.messages.last?.mine != true,
-                            theme: theme,
-                            retry: { Task { await model.retry(entry.id) } },
-                            discard: { model.discard(entry.id) }
-                        )
-                    }
-                    // The end of the list and the space under the last message,
-                    // in one view. Bottom padding on the stack would sit below
-                    // this, and every scroll would stop that far short.
-                    Color.clear.frame(height: 16).id(Self.bottom)
-                }
-                .padding(.top, 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(ScrollPin(watch: watch))
+            .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+                model.expireTyping()
             }
-            .scrollContentBackground(.hidden)
-            // Nothing read yet, so the wait has a shape, at the end where the
-            // messages will land. Over the list rather than in it, where every
-            // scroll to the end moved it. A cached chat already has its messages.
-            .overlay(alignment: .bottom) {
-                if model.loading, model.messages.isEmpty, model.pending.isEmpty {
-                    MessageSkeleton(theme: theme)
-                        .padding(.bottom, 16)
-                        .allowsHitTesting(false)
-                }
-            }
-            // A lazy list realises from the top unless told which end matters.
-            .defaultScrollAnchor(.bottom)
-            // Also when one fails: the reason appears under the message, and
-            // it is worth nothing below the fold. One hop, so the row it has to
-            // scroll to has been laid out.
-            .onChange(of: model.pending) { _, _ in
-                // The copy swaps for the real message mid-flight, and one
-                // animated hop over that can stop halfway up the list.
-                watch.land()
-                Task { @MainActor in
-                    withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(Self.bottom, anchor: .bottom) }
-                }
-            }
-            // A chat you have just opened is already at its bottom; only the
-            // messages arriving afterwards are worth watching travel there.
-            // The anchor is claimed when the first of them lands, not when the
-            // chat changes: opening one empties the list before it fills it.
-            .onChange(of: model.messages.count) { before, count in
-                let landing = anchored != model.chat
-                if count > 0 { anchored = model.chat }
-                guard landing else {
-                    // A message arriving carries the reader to the end. One
-                    // being deleted must not: the list got shorter, and nobody
-                    // asked to be taken anywhere.
-                    guard count > before else { return }
-                    // One hop can land past the rows realised and draw nothing.
-                    watch.land()
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        scroll.scrollTo(Self.bottom, anchor: .bottom)
-                    }
-                    return
-                }
-                watch.land()
-                scroll.scrollTo(Self.bottom, anchor: .bottom)
-                // Again once the rows are laid out: the first hop lands short
-                // of a list that did not exist yet.
-                Task { @MainActor in scroll.scrollTo(Self.bottom, anchor: .bottom) }
-            }
-            // A chat just opened, so whatever is on screen — its cached
-            // messages or the skeleton — belongs at the end. Again on the next
-            // hop: the first lands short of rows not yet laid out.
-            // `initial` matters for the first chat of the session: this view
-            // replaces the empty notice, so it never sees the change that made
-            // it, and a prefetched chat has no count change either.
-            .onChange(of: model.chat, initial: true) { _, _ in
-                anchored = nil
-                latch.clear()
-                watch.land()
-                scroll.scrollTo(Self.bottom, anchor: .bottom)
-                Task { @MainActor in scroll.scrollTo(Self.bottom, anchor: .bottom) }
-            }
-            // A fetch lands long after the chat opened, and often swaps sixty
-            // cached rows for sixty fetched ones, so no count change follows.
-            // A reader at the end is landed again, or the list can draw blank.
-            .onChange(of: model.loading) { was, now in
-                guard was, !now, watch.atEnd else { return }
-                watch.land()
-                scroll.scrollTo(Self.bottom, anchor: .bottom)
-            }
-            // The strip above the composer takes a line from the list and
-            // hands it back, which the list itself never reports. A reader at
-            // the end is carried over it; one who has scrolled up is left
-            // alone.
-            .onChange(of: model.typing == nil) { _, _ in
-                guard watch.atEnd else { return }
-                Task { @MainActor in scroll.scrollTo(Self.bottom, anchor: .bottom) }
-            }
-            // The list grew under a reader who was at its end, so carry them
-            // with it. Images are what usually does it: they land after the
-            // rows around them have already been laid out.
-            .onChange(of: watch.follow) { _, _ in
-                scroll.scrollTo(Self.bottom, anchor: .bottom)
-            }
-        }
-        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
-            model.expireTyping()
         }
     }
 
@@ -428,248 +268,225 @@ private struct ConversationView: View {
                 .transition(.opacity)
         }
     }
-
-    private static let bottom = "bottom"
 }
 
-/// Keeps the reader where they are when the list grows under them.
+/// Every row of the open chat, laid out in full. A chat holds sixty messages
+/// and what arrives while it is open, so nothing has to be estimated, and the
+/// scroll view around it can hold the end exactly.
+private struct MessageColumn: View {
+    @ObservedObject var model: Conversation
+    let theme: Theme
+    let latch: SelectionLatch
+    /// Told the column's height whenever it changes, at the width it was given.
+    let measured: (CGFloat) -> Void
+
+    var body: some View {
+        // Built once for the whole list: inside the loop it would be rebuilt
+        // for every message.
+        let names = model.names
+        let receipted = Conversation.receipted(in: model.messages, readUpTo: model.readUpTo)
+        // Paired here, not inside the loop: see `Message.lines`.
+        let lines = Message.lines(model.messages)
+        VStack(alignment: .leading, spacing: 0) {
+            if let error = model.error {
+                Text(error)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(hex: 0xE05561))
+                    .textSelection(.enabled)
+                    .padding(.horizontal, Row.side)
+                    .padding(.bottom, 12)
+            }
+            ForEach(lines) { line in
+                row(line, names: names, receipted: receipted)
+            }
+            ForEach(model.pending) { entry in
+                PendingView(
+                    entry: entry,
+                    author: model.myName,
+                    key: model.me ?? model.myName,
+                    heads: model.messages.last?.mine != true,
+                    theme: theme,
+                    retry: { Task { await model.retry(entry.id) } },
+                    discard: { model.discard(entry.id) }
+                )
+            }
+        }
+        .padding(.top, 14)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// One message. Lifted out of the column because the type checker gives
+    /// up on an expression this size, not because it is a view of its own.
+    private func row(
+        _ line: Message.Line,
+        names: [String: String],
+        receipted: Message.ID?
+    ) -> some View {
+        let message = line.message
+        return MessageView(
+            message: message,
+            heads: line.heads,
+            theme: theme,
+            receipted: message.id == receipted,
+            downloads: model.downloads,
+            names: names,
+            latch: latch,
+            reveal: { file in Task { await model.reveal(file) } },
+            react: { key in Task { await model.react(to: message.id, key: key) } },
+            reply: { model.reply(to: message.id) },
+            remove: { Task { await model.remove(message.id) } }
+        )
+        .equatable()
+        .id(message.id)
+    }
+}
+
+/// The message list, in an AppKit scroll view the app owns.
 ///
-/// Images arrive after the rows are laid out, so the content gets taller once
-/// the scroll has already happened. SwiftUI has no scroll position on macOS 14,
-/// so this reads the AppKit scroll view the list is drawn in.
-@MainActor
-final class ScrollWatch: ObservableObject {
-    private weak var scroll: NSScrollView?
-    private var watching: [NSObjectProtocol] = []
-    /// How far the last row was below the viewport, last time anyone looked.
-    private var gap: CGFloat = 0
+/// A SwiftUI scroll view estimates the rows it has not built, and steering it
+/// from outside left it blank, a frame late and thrown to the top. Here the
+/// column is measured in full, and the end is held in the same pass that
+/// changes the height, so no frame is ever drawn off it.
+private struct MessageList: NSViewRepresentable {
+    @ObservedObject var model: Conversation
+    let theme: Theme
+    let latch: SelectionLatch
 
-    /// Rises when the list grew under a reader who was already at its end. The
-    /// view answers with the scroll: this only reports, and never moves the
-    /// AppKit scroll view the list is drawn in.
-    @Published private(set) var follow = 0
+    func makeNSView(context: Context) -> ChatScroll {
+        let scroll = ChatScroll()
+        let column = MessageColumn(model: model, theme: theme, latch: latch) { [weak scroll] height in
+            scroll?.contentHeight(height)
+        }
+        scroll.host(column)
+        scroll.chat = model.chat
+        ResizeDrill.start(watching: scroll)
+        return scroll
+    }
 
-    /// Whether a rise is already waiting, so a burst of frame changes carries
-    /// the reader once rather than once each.
-    private var queued = false
+    func updateNSView(_ scroll: ChatScroll, context: Context) {
+        let column = MessageColumn(model: model, theme: theme, latch: latch) { [weak scroll] height in
+            scroll?.contentHeight(height)
+        }
+        scroll.update(column)
+        // A new chat opens at its end, and so does anything you send.
+        if scroll.chat != model.chat {
+            scroll.chat = model.chat
+            scroll.pinToEnd()
+        }
+        if model.pending.count > scroll.sent {
+            scroll.pinToEnd()
+        }
+        scroll.sent = model.pending.count
+    }
+}
+
+/// Holds the reader at the end while the column changes height or the window
+/// changes size, and leaves them exactly where they are once they scroll up.
+private final class ChatScroll: NSScrollView {
+    private var document: NSHostingView<MessageColumn>?
+    var chat: Chat.ID?
+    /// How many messages were waiting to send at the last update.
+    var sent = 0
+
+    /// Whether the reader is at the end. Only their own scrolling changes it,
+    /// and anything the app does to the list keeps it.
+    private(set) var pinned = true
+    /// Set while the app itself moves or resizes the list, so the bounds
+    /// changes that causes are not read as the reader scrolling.
+    private var adjusting = false
+    private var height: CGFloat = 0
+    private var link: CADisplayLink?
 
     /// A reader this close to the end counts as being at the end.
-    nonisolated static let slack: CGFloat = 24
+    static let slack: CGFloat = 24
 
-    /// How long a chat that has just opened keeps being pulled to its end. A
-    /// lazy list reaches its real end over several passes, and the clock is
-    /// what stops that becoming a loop.
-    nonisolated static let landingTime = Duration.milliseconds(600)
-
-    private var landingUntil: ContinuousClock.Instant?
-
-    /// Whether the reader was at the end when a live resize began. Rewrapping
-    /// re-estimates the lazy list's height every frame while the clip view
-    /// holds its top still, so the end drifts off and a short guess clamps the
-    /// reader to the top, over rows that were never drawn.
-    private var resizePinned = false
-
-    /// Lets go of a reader pinned by a resize once the list has stopped
-    /// changing height. A fixed window was not enough: the estimates kept
-    /// moving after it closed, and one short guess threw the reader to the top.
-    private var release: Task<Void, Never>?
-    private var releaseBy: ContinuousClock.Instant?
-    private nonisolated static let stillFor = Duration.milliseconds(300)
-    private nonisolated static let pinAtMost = Duration.seconds(3)
-
-    private func releaseWhenStill() {
-        release?.cancel()
-        release = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.stillFor)
-            guard !Task.isCancelled, let self else { return }
-            resizePinned = false
-        }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        drawsBackground = false
+        contentView.drawsBackground = false
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification,
+            object: contentView
+        )
     }
 
-    /// Call when a chat is put on screen. Until it expires, a height change is
-    /// answered even though the list is still moving, because the movement is
-    /// ours rather than the reader's.
-    func land() {
-        landingUntil = ContinuousClock.now.advanced(by: Self.landingTime)
-        keepAsking()
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func host(_ column: MessageColumn) {
+        let view = NSHostingView(rootView: column)
+        // Its size is set from the measured height, never from SwiftUI's own
+        // idea of it, which knows nothing of the width.
+        view.sizingOptions = []
+        view.frame = NSRect(x: 0, y: 0, width: contentView.bounds.width, height: height)
+        documentView = view
+        document = view
     }
 
-    private var landing: Bool {
-        guard let landingUntil else { return false }
-        return ContinuousClock.now < landingUntil
+    func update(_ column: MessageColumn) { document?.rootView = column }
+
+    /// Takes the reader to the end and keeps them there.
+    func pinToEnd() {
+        pinned = true
+        holdEnd()
     }
 
-    /// Asks for the scroll again on a clock for as long as the window is open,
-    /// rather than only when the list changes height.
-    ///
-    /// A lazy list can stop growing with the scroll parked past the rows it
-    /// realised, and it then draws nothing at all. No height change follows, so
-    /// `grew` never hears about it and the chat stays blank until something
-    /// else lays the list out.
-    private func keepAsking() {
-        guard !asking else { return }
-        asking = true
-        Task { @MainActor [weak self] in
-            // The caller has just scrolled itself, so the first ask waits.
-            while true {
-                try? await Task.sleep(for: Self.askEvery)
-                guard let self, landing else { break }
-                follow += 1
-            }
-            self?.asking = false
-            self?.redraw()
-        }
+    /// The column's height at the current width. Set here and the end held in
+    /// the same breath, before anything is drawn.
+    func contentHeight(_ next: CGFloat) {
+        guard abs(next - height) > 0.5 else { return }
+        height = next
+        resizeDocument()
     }
 
-    /// Asks the list to update and draw where it stands, without moving it.
-    /// It can be left laid out at the end but never drawn, blank until
-    /// anything at all asks the hosting view about its contents.
-    func redraw() {
-        guard let document = scroll?.documentView else { return }
-        document.needsLayout = true
-        document.layoutSubtreeIfNeeded()
-        document.needsDisplay = true
-        scroll?.contentView.needsDisplay = true
-        Timing.mark("redraw")
+    override func tile() {
+        super.tile()
+        resizeDocument()
     }
 
-    /// Whether a landing is already asking, so two of them in a row — the chat
-    /// changing and its first messages landing — do not ask twice as often.
-    private var asking = false
-
-    /// How often a landing asks again. A few frames apart: soon enough that the
-    /// reader never sees the gap, rare enough not to be a per-frame change.
-    private nonisolated static let askEvery = Duration.milliseconds(100)
-
-    /// Whether a list whose end was `gap` below the viewport, and which has
-    /// just become taller, should be pulled back to its end.
-    nonisolated static func follows(gap: CGFloat, now: CGFloat) -> Bool {
-        now > gap + 0.5 && gap <= slack
+    private func resizeDocument() {
+        guard let document else { return }
+        let size = NSSize(width: contentView.bounds.width, height: max(height, 1))
+        adjusting = true
+        if document.frame.size != size { document.setFrameSize(size) }
+        adjusting = false
+        if pinned { holdEnd() }
     }
 
-    /// Whether the reader is at the end right now.
-    ///
-    /// Asked before something outside the list takes height from it — the
-    /// composer growing does not make the list taller, so `grew` never hears
-    /// about it and the reader would be left under the box.
-    var atEnd: Bool {
-        guard let now = distance() else { return false }
-        return now <= Self.slack
+    private func holdEnd() {
+        guard let document else { return }
+        let end = max(0, document.frame.height - contentView.bounds.height)
+        guard abs(contentView.bounds.origin.y - end) > 0.5 else { return }
+        adjusting = true
+        contentView.scroll(to: NSPoint(x: 0, y: end))
+        reflectScrolledClipView(contentView)
+        adjusting = false
     }
 
-    func adopt(_ view: NSView) {
-        guard let found = view.enclosingScrollView, found !== scroll else { return }
-        forget()
-        scroll = found
-        ResizeDrill.start(watching: found)
-        guard let document = found.documentView else { return }
-        document.postsFrameChangedNotifications = true
-        found.contentView.postsBoundsChangedNotifications = true
-        found.contentView.postsFrameChangedNotifications = true
-        let centre = NotificationCenter.default
-        watching = [
-            centre.addObserver(
-                forName: NSWindow.willStartLiveResizeNotification, object: nil, queue: .main
-            ) { [weak self] note in
-                let window = (note.object as AnyObject?).map(ObjectIdentifier.init)
-                MainActor.assumeIsolated { self?.resizing(true, of: window) }
-            },
-            centre.addObserver(
-                forName: NSWindow.didEndLiveResizeNotification, object: nil, queue: .main
-            ) { [weak self] note in
-                let window = (note.object as AnyObject?).map(ObjectIdentifier.init)
-                MainActor.assumeIsolated { self?.resizing(false, of: window) }
-            },
-            // The viewport changing size does not make the list taller, so
-            // `grew` would never hear about it.
-            centre.addObserver(
-                forName: NSView.frameDidChangeNotification, object: found.contentView, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { if self?.resizePinned == true { self?.ask() } }
-            },
-            centre.addObserver(
-                forName: NSView.boundsDidChangeNotification, object: found.contentView, queue: .main
-            ) { [weak self] _ in MainActor.assumeIsolated { self?.remember() } },
-            centre.addObserver(
-                forName: NSView.frameDidChangeNotification, object: document, queue: .main
-            ) { [weak self] _ in MainActor.assumeIsolated { self?.grew() } },
-        ]
-        if Timing.on {
-            watching.append(DistributedNotificationCenter.default().addObserver(
-                forName: .init("squadsmac.redraw"), object: nil, queue: .main
-            ) { [weak self] _ in MainActor.assumeIsolated { self?.redraw() } })
-        }
-        remember()
-    }
-
-    private func forget() {
-        watching.forEach {
-            NotificationCenter.default.removeObserver($0)
-            DistributedNotificationCenter.default().removeObserver($0)
-        }
-        watching = []
-    }
-
-    private func resizing(_ starts: Bool, of window: ObjectIdentifier?) {
-        guard let ours = scroll?.window, window == ObjectIdentifier(ours) else { return }
-        if starts {
-            release?.cancel()
-            releaseBy = nil
-            resizePinned = resizePinned || atEnd
-        } else if resizePinned {
-            releaseBy = ContinuousClock.now.advanced(by: Self.pinAtMost)
-            releaseWhenStill()
-            ask()
-        }
-    }
-
-    private func remember() {
+    @objc private func scrolled() {
         ListMotion.moved()
-        gap = distance() ?? gap
+        guard !adjusting, let document else { return }
+        let gap = document.frame.height - contentView.bounds.maxY
+        pinned = gap <= Self.slack
     }
 
-    /// The list got taller. Someone reading at the end is carried with it;
-    /// someone who has scrolled up is left exactly where they were.
-    private func grew() {
-        guard let now = distance() else { return }
-        if resizePinned, let releaseBy {
-            if ContinuousClock.now < releaseBy { releaseWhenStill() } else { resizePinned = false }
-        }
-        // A list standing still, or one we are landing ourselves. Rows realised
-        // by the reader's own scroll make it taller, which reads exactly like a
-        // message arriving, and answering that scrolls them back where they came
-        // from.
-        guard landing || resizePinned || (ListMotion.settled && Self.follows(gap: gap, now: now))
-        else {
-            gap = now
-            return
-        }
-        ask()
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard Timing.on, link == nil, window != nil else { return }
+        let link = displayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
     }
 
-    private func ask() {
-        guard !queued else { return }
-        queued = true
-        // AppKit posts the frame change from inside the layout pass that
-        // resized the list. Never report from there.
-        Task { @MainActor in
-            queued = false
-            follow += 1
-            Timing.mark("follow \(follow), gap \(Int(distance() ?? 0))")
-        }
-    }
-
-    private func distance() -> CGFloat? {
-        guard let scroll, let document = scroll.documentView else { return nil }
-        let seen = scroll.documentVisibleRect
-        return document.isFlipped
-            ? document.frame.height - seen.maxY
-            : seen.minY
-    }
+    @objc private func tick() { MainActor.assumeIsolated { Timing.frame() } }
 }
 
-/// Hands the scroll view the list is drawn in to the watcher. SwiftUI has no
-/// way to ask for it.
 /// Whether a row may take the hover wash. Rows sliding past the pointer each
 /// report a hover, and one state change per frame makes the window ask SwiftUI
 /// for its minimum size, which lays the whole conversation out again.
@@ -688,37 +505,6 @@ enum ListMotion {
         guard let last else { return true }
         return last.duration(to: .now) > settle
     }
-}
-
-private struct ScrollPin: NSViewRepresentable {
-    let watch: ScrollWatch
-
-    final class Finder: NSView {
-        var found: (() -> Void)?
-        private var link: CADisplayLink?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            found?()
-            guard Timing.on, link == nil, window != nil else { return }
-            let link = displayLink(target: self, selector: #selector(tick))
-            link.add(to: .main, forMode: .common)
-            self.link = link
-        }
-
-        @objc private func tick() { MainActor.assumeIsolated { Timing.frame() } }
-    }
-
-    func makeNSView(context: Context) -> Finder {
-        let view = Finder()
-        view.found = { [weak view] in
-            guard let view else { return }
-            watch.adopt(view)
-        }
-        return view
-    }
-
-    func updateNSView(_ view: Finder, context: Context) { watch.adopt(view) }
 }
 
 /// One message, as a row of a continuous list rather than a bubble. The

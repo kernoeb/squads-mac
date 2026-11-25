@@ -22,6 +22,7 @@ enum ResizeDrill {
             try? await Task.sleep(for: .seconds(4))
             guard let scroll, let window = scroll.window else { return }
             await run(window: window, scroll: scroll)
+            Timing.flushFrames("drill resizing")
             log("done")
         }
     }
@@ -36,6 +37,8 @@ enum ResizeDrill {
             ("both scrolled up", CGSize(width: 740, height: 480), true),
         ]
         report("before", window: window, scroll: scroll)
+        await scrollSweep(scroll)
+        Timing.flushFrames("drill before resizing")
         fakeLiveResize()
         let centre = NotificationCenter.default
         for (name, far, scrolledUp) in sweeps {
@@ -64,6 +67,24 @@ enum ResizeDrill {
             try? await Task.sleep(for: .milliseconds(1500))
             report("\(name) settled", window: window, scroll: scroll)
         }
+    }
+
+    /// Scrolls from the end to the top and back, a frame at a time, the way a
+    /// trackpad flick does, and writes down what that cost.
+    private static func scrollSweep(_ scroll: NSScrollView) async {
+        guard let document = scroll.documentView else { return }
+        let clip = scroll.contentView
+        let end = max(0, document.frame.height - clip.bounds.height)
+        let steps = 90
+        Timing.flushFrames("drill before scrolling")
+        for i in Array(0...steps) + Array((0...steps).reversed()) {
+            let y = end - end * CGFloat(i) / CGFloat(steps)
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        Timing.flushFrames("drill scroll sweep")
+        try? await Task.sleep(for: .milliseconds(800))
     }
 
     /// Whether the window should say it is in a live resize, the way it does
