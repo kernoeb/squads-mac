@@ -279,6 +279,9 @@ private struct MessageColumn: View {
     let latch: SelectionLatch
     /// Told whenever the column's height changes, so it can be measured again.
     let changed: () -> Void
+    /// The height of the pane. A chat shorter than it sits at the bottom,
+    /// against the composer, the way every chat does.
+    var floor: CGFloat = 0
 
     var body: some View {
         // Built once for the whole list: inside the loop it would be rebuilt
@@ -318,6 +321,7 @@ private struct MessageColumn: View {
         // the whole column centred and cut on both sides.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: floor, alignment: .bottom)
     }
 
     /// One message. Lifted out of the column because the type checker gives
@@ -433,6 +437,8 @@ private final class ChatScroll: NSScrollView {
     }
 
     func update(_ rows: MessageColumn) {
+        var rows = rows
+        rows.floor = contentView.bounds.height
         column?.rootView = rows
         measure()
     }
@@ -463,6 +469,9 @@ private final class ChatScroll: NSScrollView {
         let size = contentView.bounds.size
         guard size != tiled else { return }
         tiled = size
+        if let column, column.rootView.floor != size.height {
+            column.rootView.floor = size.height
+        }
         measure()
     }
     private var tiled: NSSize = .zero
