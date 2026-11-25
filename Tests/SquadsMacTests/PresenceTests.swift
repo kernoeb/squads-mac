@@ -22,6 +22,16 @@ struct AvailabilityTests {
         #expect(Availability.of("berightback") == .beRightBack)
     }
 
+    /// `users presence` prints a label for people where the stream sends the
+    /// wire value.
+    @Test("the label the presence command prints reads as the same state")
+    func readsTheLabel() {
+        #expect(Availability.of(Presences.wire("🟢 Available")) == .available)
+        #expect(Availability.of(Presences.wire("🔴 Do Not Disturb")) == .doNotDisturb)
+        #expect(Availability.of(Presences.wire("🟡 Be Right Back")) == .beRightBack)
+        #expect(Availability.of(Presences.wire("⚫ Offline")) == .offline)
+    }
+
     /// A value nobody has seen yet must draw a grey dot, not a green one and
     /// not a crash.
     @Test("anything unrecognised is unknown")
@@ -138,6 +148,24 @@ struct PresencesTests {
         for event in events where !Self.isPresence(event) { store.apply(event) }
 
         #expect(store.slot(of: id).availability == nil)
+    }
+
+    /// The fetch can land after the socket has connected, and what the stream
+    /// said is the newer of the two.
+    @Test("a fetch fills a dot but never overwrites the stream")
+    func fetchDefersToTheStream() {
+        let store = Presences()
+        for event in events { store.apply(event) }
+        let heard = "33333333-3333-4333-8333-333333333333"
+        let silent = "abababab-abab-4bab-8bab-abababababab"
+
+        store.fill([
+            .init(id: heard, availability: "🟢 Available"),
+            .init(id: silent, availability: "🔴 Busy"),
+        ])
+
+        #expect(store.slot(of: heard).availability == .away)
+        #expect(store.slot(of: silent).availability == .busy)
     }
 
     /// A new sign-in can be a different account, watching a different set of

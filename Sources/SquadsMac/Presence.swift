@@ -68,9 +68,8 @@ enum Availability: Sendable, CaseIterable {
 
 /// Who is available, as the push stream reports it.
 ///
-/// No fetch of its own. The CLI subscribes to the people you chat with when the
-/// watch starts, and Teams answers with the state of every one of them within
-/// the same moment, so the stream is both the snapshot and the updates.
+/// The stream is both the snapshot and the updates, but its socket can take
+/// several seconds to connect. One fetch at launch paints the dots before it.
 @MainActor
 final class Presences {
     static let shared = Presences()
@@ -120,6 +119,41 @@ final class Presences {
         // asks the window for its size, which lays the whole list out.
         guard slot.availability != state else { return }
         slot.availability = state
+    }
+
+    /// One row of `users presence --users`.
+    struct Row: Decodable, Sendable {
+        let id: String
+        let availability: String
+    }
+
+    /// Reads everyone's state once, for the dots to show before the stream
+    /// connects. A slot the stream has already filled is newer, so it is kept.
+    func fetch(_ ids: [String]) async {
+        let ids = Array(Set(ids.filter { !$0.isEmpty })).sorted()
+        guard !ids.isEmpty,
+            let rows = try? await CLI.json(
+                [Row].self, ["users", "presence", "--users", ids.joined(separator: ","), "--format", "json"]
+            )
+        else { return }
+        fill(rows)
+    }
+
+    /// Takes what the fetch read, for every slot the stream has not filled.
+    func fill(_ rows: [Row]) {
+        for row in rows {
+            let slot = slot(of: row.id)
+            guard slot.availability == nil else { continue }
+            let state = Availability.of(Self.wire(row.availability))
+            guard state != .unknown else { continue }
+            slot.availability = state
+        }
+    }
+
+    /// The command prints a label for people, "🔴 Do Not Disturb", where the
+    /// stream sends "DoNotDisturb". Its letters are the same word.
+    nonisolated static func wire(_ label: String) -> String {
+        String(label.unicodeScalars.filter { CharacterSet.letters.contains($0) && $0.isASCII }.map(Character.init))
     }
 
     /// Drops everyone. A new sign-in can be a different account, and the watch

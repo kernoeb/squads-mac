@@ -56,8 +56,11 @@ final class Session: ObservableObject {
         // The window has its real rows from here; the fetch corrects them.
         await Timing.step("chats restored") { await self.chats.restore() }
         Timing.note("list on screen", took: launch.duration(to: .now))
+        // From the cached list when there is one, so it does not wait for the fetch.
+        let asked = askPresence()
         _ = await (who, list, emoji)
         Timing.note("chats on screen", took: launch.duration(to: .now))
+        if !asked { askPresence() }
 
         // Every command fails the same way without a token, so the chat list
         // answers the sign-in question too. No separate `auth status` round trip.
@@ -91,6 +94,15 @@ final class Session: ObservableObject {
         // went away, and so does the count the dock is showing for them.
         Notifier.shared.disarm()
         NSApp.dockTile.badgeLabel = nil
+        return true
+    }
+
+    /// Fetches the presence of everyone in the list, unless the list is empty.
+    @discardableResult
+    private func askPresence() -> Bool {
+        let ids = chats.all.flatMap { $0.people.map(\.id) }
+        guard !ids.isEmpty else { return false }
+        Task { await Timing.step("presence") { await Presences.shared.fetch(ids) } }
         return true
     }
 

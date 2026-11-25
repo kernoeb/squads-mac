@@ -132,15 +132,16 @@ on quit and before the Mac sleeps. A force quit leaves it behind. `--set
 offline` is refused by the CLI because the service reads Offline as a reset,
 which would leave someone wanting to hide looking available.
 
-**Other people's presence has no fetch worth having.** Graph answers this token
-with 403 for `users presence`, and the presence service will answer for a list
-of people but says nothing when one of them changes, so the push stream is the
-only source. It is also enough: the CLI subscribes when the watch starts and
-Teams replies with the state of all 100 subscribed people in the same
-millisecond, so the stream is both the snapshot and the updates. That burst is
-why `Presences` keeps an object per person, the way `Avatars` does — one
-published dictionary would redraw every row in the list a hundred times in one
-tick.
+**Other people's presence is fetched once, then streamed.** The CLI subscribes
+when the watch starts and Teams replies with the state of all 100 subscribed
+people in the same millisecond, so the stream is both the snapshot and the
+updates. Its socket takes 3 to 9 seconds to connect, though, so the launch also
+runs one `users presence --users` over everyone in the chat list, which answers
+95 people in about 1.7 seconds. It prints a label ("🔴 Do Not Disturb"), not
+the wire value, and it never overwrites a dot the stream has already set. The
+burst is why `Presences` keeps an object per person, the way `Avatars` does —
+one published dictionary would redraw every row in the list a hundred times in
+one tick.
 
 **Only one event on the stream speaks for you.** `unread` carries your own read
 marker, from the frame Teams sends about the conversation. A `read` event is a
