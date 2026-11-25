@@ -517,7 +517,20 @@ final class ScrollWatch: ObservableObject {
                 follow += 1
             }
             self?.asking = false
+            self?.redraw()
         }
+    }
+
+    /// Asks the list to update and draw where it stands, without moving it.
+    /// It can be left laid out at the end but never drawn, blank until
+    /// anything at all asks the hosting view about its contents.
+    func redraw() {
+        guard let document = scroll?.documentView else { return }
+        document.needsLayout = true
+        document.layoutSubtreeIfNeeded()
+        document.needsDisplay = true
+        scroll?.contentView.needsDisplay = true
+        Timing.mark("redraw")
     }
 
     /// Whether a landing is already asking, so two of them in a row — the chat
@@ -581,11 +594,19 @@ final class ScrollWatch: ObservableObject {
                 forName: NSView.frameDidChangeNotification, object: document, queue: .main
             ) { [weak self] _ in MainActor.assumeIsolated { self?.grew() } },
         ]
+        if Timing.on {
+            watching.append(DistributedNotificationCenter.default().addObserver(
+                forName: .init("squadsmac.redraw"), object: nil, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.redraw() } })
+        }
         remember()
     }
 
     private func forget() {
-        watching.forEach(NotificationCenter.default.removeObserver)
+        watching.forEach {
+            NotificationCenter.default.removeObserver($0)
+            DistributedNotificationCenter.default().removeObserver($0)
+        }
         watching = []
     }
 
