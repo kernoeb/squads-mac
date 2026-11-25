@@ -20,6 +20,14 @@ enum ResizeDrill {
         started = true
         Task { @MainActor [weak scroll] in
             try? await Task.sleep(for: .seconds(4))
+            // A chat read for the first time can take seconds to arrive, and a
+            // sweep over an empty list measures nothing.
+            for _ in 0..<40 {
+                guard let scroll, let document = scroll.documentView else { return }
+                if document.frame.height > scroll.contentView.bounds.height * 2 { break }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            try? await Task.sleep(for: .seconds(1))
             guard let scroll, let window = scroll.window else { return }
             await run(window: window, scroll: scroll)
             Timing.flushFrames("drill resizing")

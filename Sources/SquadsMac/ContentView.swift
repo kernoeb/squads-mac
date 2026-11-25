@@ -277,8 +277,8 @@ private struct MessageColumn: View {
     @ObservedObject var model: Conversation
     let theme: Theme
     let latch: SelectionLatch
-    /// Told the column's height whenever it changes, at the width it was given.
-    let measured: (CGFloat) -> Void
+    /// Told whenever the column's height changes, so it can be measured again.
+    let changed: () -> Void
 
     var body: some View {
         // Built once for the whole list: inside the loop it would be rebuilt
@@ -313,10 +313,11 @@ private struct MessageColumn: View {
         }
         .padding(.top, 14)
         .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in changed() }
+        // A row that cannot shrink, a card or a picture, would otherwise have
+        // the whole column centred and cut on both sides.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// One message. Lifted out of the column because the type checker gives
@@ -358,8 +359,8 @@ private struct MessageList: NSViewRepresentable {
 
     func makeNSView(context: Context) -> ChatScroll {
         let scroll = ChatScroll()
-        let column = MessageColumn(model: model, theme: theme, latch: latch) { [weak scroll] height in
-            scroll?.contentHeight(height)
+        let column = MessageColumn(model: model, theme: theme, latch: latch) { [weak scroll] in
+            scroll?.measure()
         }
         scroll.host(column)
         scroll.chat = model.chat
@@ -368,8 +369,8 @@ private struct MessageList: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: ChatScroll, context: Context) {
-        let column = MessageColumn(model: model, theme: theme, latch: latch) { [weak scroll] height in
-            scroll?.contentHeight(height)
+        let column = MessageColumn(model: model, theme: theme, latch: latch) { [weak scroll] in
+            scroll?.measure()
         }
         scroll.update(column)
         // A new chat opens at its end, and so does anything you send.
@@ -387,7 +388,8 @@ private struct MessageList: NSViewRepresentable {
 /// Holds the reader at the end while the column changes height or the window
 /// changes size, and leaves them exactly where they are once they scroll up.
 private final class ChatScroll: NSScrollView {
-    private var document: NSHostingView<MessageColumn>?
+    private var column: NSHostingController<MessageColumn>?
+    private var document: NSView? { column?.view }
     var chat: Chat.ID?
     /// How many messages were waiting to send at the last update.
     var sent = 0
@@ -419,17 +421,34 @@ private final class ChatScroll: NSScrollView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func host(_ column: MessageColumn) {
-        let view = NSHostingView(rootView: column)
-        // Its size is set from the measured height, never from SwiftUI's own
-        // idea of it, which knows nothing of the width.
-        view.sizingOptions = []
-        view.frame = NSRect(x: 0, y: 0, width: contentView.bounds.width, height: height)
-        documentView = view
-        document = view
+    func host(_ rows: MessageColumn) {
+        let controller = NSHostingController(rootView: rows)
+        // Sized from `measure` alone: SwiftUI's own idea of its size knows
+        // nothing of the width it is shown at.
+        controller.sizingOptions = []
+        controller.view.frame = NSRect(x: 0, y: 0, width: contentView.bounds.width, height: 1)
+        documentView = controller.view
+        column = controller
+        measure()
     }
 
-    func update(_ column: MessageColumn) { document?.rootView = column }
+    func update(_ rows: MessageColumn) {
+        column?.rootView = rows
+        measure()
+    }
+
+    /// Asks SwiftUI how tall the column is at the width it is shown at, then
+    /// sizes the list to it and holds the end, before anything is drawn.
+    func measure() {
+        guard let column else { return }
+        let width = contentView.bounds.width
+        guard width > 0 else { return }
+        let next = column.sizeThatFits(in: NSSize(width: width, height: .infinity)).height
+        guard next.isFinite else { return }
+        if abs(next - height) > 0.5 { Timing.mark("measured \(Int(next)) at \(Int(width))") }
+        height = next
+        resizeDocument()
+    }
 
     /// Takes the reader to the end and keeps them there.
     func pinToEnd() {
@@ -437,18 +456,16 @@ private final class ChatScroll: NSScrollView {
         holdEnd()
     }
 
-    /// The column's height at the current width. Set here and the end held in
-    /// the same breath, before anything is drawn.
-    func contentHeight(_ next: CGFloat) {
-        guard abs(next - height) > 0.5 else { return }
-        height = next
-        resizeDocument()
-    }
-
+    /// AppKit tiles on every scroll as well as on a resize, and a measure
+    /// lays out every row, so only a new viewport size earns one.
     override func tile() {
         super.tile()
-        resizeDocument()
+        let size = contentView.bounds.size
+        guard size != tiled else { return }
+        tiled = size
+        measure()
     }
+    private var tiled: NSSize = .zero
 
     private func resizeDocument() {
         guard let document else { return }
@@ -467,13 +484,16 @@ private final class ChatScroll: NSScrollView {
         contentView.scroll(to: NSPoint(x: 0, y: end))
         reflectScrolledClipView(contentView)
         adjusting = false
+        Timing.mark("hold end \(Int(end)), now \(Int(contentView.bounds.origin.y)), flipped \(document.isFlipped)")
     }
 
     @objc private func scrolled() {
         ListMotion.moved()
         guard !adjusting, let document else { return }
         let gap = document.frame.height - contentView.bounds.maxY
+        let was = pinned
         pinned = gap <= Self.slack
+        if was != pinned { Timing.mark("pinned \(pinned), gap \(Int(gap))") }
     }
 
     override func viewDidMoveToWindow() {
@@ -1255,13 +1275,15 @@ private struct MessageSkeleton: View {
             ForEach(Array(Self.lines.enumerated()), id: \.offset) { _, widths in
                 HStack(alignment: .top, spacing: Row.gap) {
                     Circle().frame(width: Row.gutter, height: Row.gutter)
+                    // Bars as wide as they say up to the room there is, so a
+                    // narrow window shortens them rather than cutting them.
                     VStack(alignment: .leading, spacing: 5) {
-                        RoundedRectangle(cornerRadius: 3).frame(width: 92, height: 8)
+                        RoundedRectangle(cornerRadius: 3).frame(maxWidth: 92).frame(height: 8)
                         ForEach(Array(widths.enumerated()), id: \.offset) { _, width in
-                            RoundedRectangle(cornerRadius: 3).frame(width: width, height: 10)
+                            RoundedRectangle(cornerRadius: 3).frame(maxWidth: width).frame(height: 10)
                         }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, Row.side)
                 .padding(.top, 9)
