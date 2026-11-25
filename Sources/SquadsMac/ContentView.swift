@@ -301,11 +301,6 @@ private struct ConversationView: View {
                             .padding(.horizontal, Row.side)
                             .padding(.bottom, 12)
                     }
-                    // Nothing read yet, so the wait has a shape. A chat opened
-                    // from the cache skips this: it already has its messages.
-                    if model.loading, model.messages.isEmpty, model.pending.isEmpty {
-                        MessageSkeleton(theme: theme)
-                    }
                     ForEach(lines) { line in
                         row(line, names: names, receipted: receipted, scroll: scroll)
                     }
@@ -330,6 +325,16 @@ private struct ConversationView: View {
                 .background(ScrollPin(watch: watch))
             }
             .scrollContentBackground(.hidden)
+            // Nothing read yet, so the wait has a shape. Over the list rather
+            // than in it, where every scroll to the end moved it. A chat
+            // opened from the cache skips this: it already has its messages.
+            .overlay(alignment: .top) {
+                if model.loading, model.messages.isEmpty, model.pending.isEmpty {
+                    MessageSkeleton(theme: theme)
+                        .padding(.top, 14)
+                        .allowsHitTesting(false)
+                }
+            }
             // A lazy list realises from the top unless told which end matters.
             .defaultScrollAnchor(.bottom)
             // Also when one fails: the reason appears under the message, and
