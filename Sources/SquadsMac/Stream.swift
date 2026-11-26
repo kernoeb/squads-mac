@@ -192,8 +192,11 @@ final class Stream: ObservableObject {
         let process = Process()
         process.executableURL = binary
         // `--include-self` so a message sent from your phone moves the chat up
-        // the list here too.
-        process.arguments = ["watch", "--push", "--json", "--events", "all", "--include-self"]
+        // the list here too. `--report-activity` makes the watch one of your
+        // Teams clients: with none connected, colleagues see you offline.
+        process.arguments = [
+            "watch", "--push", "--json", "--events", "all", "--include-self", "--report-activity",
+        ]
         process.environment = CLI.childEnvironment()
 
         let out = Pipe()

@@ -23,7 +23,7 @@ if [ -x "$CLI" ]; then
     # build whose flags it does not have.
     # The released CLI on the PATH lags the branch the app is written against,
     # and a missing flag only shows up as a reconnect loop at runtime.
-    for flag in --events --include-self; do
+    for flag in --events --include-self --report-activity; do
         if ! "$CLI" watch --help 2>&1 | grep -q -- "$flag"; then
             echo "error: $CLI has no 'watch $flag' — point SQUADS_CLI_BIN at a current build" >&2
             exit 1

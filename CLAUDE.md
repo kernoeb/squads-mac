@@ -13,9 +13,9 @@ swift test --filter <name>       # one test or one suite, by name
 
 `build.sh` embeds the CLI in the bundle, so the app cannot fall back to an
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
-and refuses to package a build without the `watch --events` and
-`--include-self` flags the app depends on, or one older than squads-cli 0.7.1,
-where `chats reply` stopped answering 404 for every chat. 0.7.0 is where
+and refuses to package a build without the `watch --events`,
+`--include-self` and `--report-activity` flags the app depends on, or one
+older than squads-cli 0.7.1, where `chats reply` stopped answering 404 for every chat. 0.7.0 is where
 `chats receipts` reports how far someone else has read and the `read` event
 carries `read_upto`. 0.6.0 is where `auth login --format json`
 prints the device code the sign-in screen reads, and where the watch stream
@@ -126,15 +126,16 @@ another member's marker — not the chat list, not the thread's own member list.
 all, and `Conversation` takes the later of that and the live `read` event.
 Direct chats only: in a group, one member being ahead is not "read".
 
-**Nobody sees you unless the window says so.** Teams reads your availability
-off the clients reporting activity for you, and this is not one of them: the
-report the web client sends answers 404 for this token, and the endpoint list
-behind it answers 410 Gone. What works is stating an availability outright, the
-way the Teams menu does, and the service then holds it until something replaces
-it — so `MyPresence` claims Available once the session is up, and hands it back
-on quit and before the Mac sleeps. A force quit leaves it behind. `--set
-offline` is refused by the CLI because the service reads Offline as a reset,
-which would leave someone wanting to hide looking available.
+**Nobody sees you unless the watch counts as a client.** Teams reads your
+availability off the clients connected for you. A state stated outright, the
+way the Teams menu does it (`users presence --set`), only shows while at least
+one of them is connected: with none, you are Offline whatever you stated. The
+watch runs with `--report-activity`, which declares the push socket as a client
+and sends the `user.activity` event the web client sends, so the dot follows the
+socket and goes when it does. `MyPresence` still claims Available once the
+session is up and hands it back on quit and before the Mac sleeps; a force quit
+leaves that claim behind. `--set offline` is refused by the CLI because the
+service reads Offline as a reset.
 
 **Other people's presence is fetched once, then streamed.** The CLI subscribes
 when the watch starts and Teams replies with the state of all 100 subscribed
