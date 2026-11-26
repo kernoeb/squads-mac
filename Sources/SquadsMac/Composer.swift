@@ -172,6 +172,10 @@ private struct MessageField: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        // A binding kept from the first update goes on reading the value it had
+        // then, and the box would stay tall after a long message is sent.
+        context.coordinator.text = $text
+        context.coordinator.height = $height
         context.coordinator.send = send
         context.coordinator.escape = escape
         guard let view = scroll.documentView as? NSTextView else { return }
@@ -188,8 +192,8 @@ private struct MessageField: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
-        private let text: Binding<String>
-        private let height: Binding<CGFloat>
+        var text: Binding<String>
+        var height: Binding<CGFloat>
         var send: () -> Void
         var escape: () -> Void
 
