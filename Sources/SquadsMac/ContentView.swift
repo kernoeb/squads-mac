@@ -1028,6 +1028,9 @@ private struct BlockView: View {
                     }
                 }
             }
+            // The bar takes any height, so the row's VStack hands the quote the
+            // spare height and squeezes the blocks after it to one line each.
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 2)
 
         case .card(let inner):
