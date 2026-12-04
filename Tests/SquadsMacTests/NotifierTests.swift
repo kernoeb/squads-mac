@@ -182,6 +182,18 @@ struct NotifierTests {
         )
     }
 
+    @Test("a channel post rings only when it names you, even with groups loud")
+    func channelNeedsAMention() {
+        let channel = "19:00000000000000000000000000000c4a@thread.tacv2"
+        #expect(
+            !Notifier.concerns(
+                post(chat: channel), chat: nil, named: "Élise Varden", quietly: false
+            )
+        )
+        let named = post(chat: channel, html: "<p>\(mention("Élise Varden")) tu peux regarder ?</p>")
+        #expect(Notifier.concerns(named, chat: nil, named: "Élise Varden", quietly: false))
+    }
+
     @Test("a chat the list has never heard of is not silenced by mistake")
     func unknownChatCounts() {
         #expect(Notifier.concerns(post(), chat: nil, named: "Élise Varden", quietly: true))

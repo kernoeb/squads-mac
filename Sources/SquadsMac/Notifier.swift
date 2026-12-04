@@ -130,9 +130,14 @@ final class Notifier: ObservableObject {
     /// the only way to tell a question from the afternoon's chatter. A chat the
     /// list has never heard of counts as direct: better one banner too many
     /// than losing the first message of a conversation nobody has opened yet.
+    /// A team channel is never in the list, and Teams only rings for a post
+    /// there that names you, so this does the same whatever the setting.
     nonisolated static func concerns(
         _ post: StreamEvent.Post, chat: Chat?, named who: String, quietly: Bool
     ) -> Bool {
+        if chat == nil, post.chat.hasSuffix("@thread.tacv2") {
+            return names(who, in: post.html, or: post.text)
+        }
         guard quietly else { return true }
         guard let chat, !chat.isDirect || chat.isMeeting else { return true }
         // A name `users me` never gave would otherwise silence every group for
