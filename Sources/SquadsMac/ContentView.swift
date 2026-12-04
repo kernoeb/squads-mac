@@ -215,6 +215,28 @@ enum Row {
     /// Long lines are tiring to read. The row itself stays full width, so the
     /// hover wash still reads as a row rather than a card.
     static let column: CGFloat = 760
+    /// Centres the face in the hover background of a name and one line:
+    /// 2 + 34 + 5 = 41 points against 28. A longer message keeps it at the top.
+    static let faceDrop: CGFloat = 4.5
+    /// Above and below a message's text, and so the hover background's margin.
+    /// Uneven because a line box keeps room above the letters for capitals:
+    /// even, the words sat 2 points low in the background.
+    static let above: CGFloat = 2
+    static let below: CGFloat = 5
+    /// One line of message text. Taller, the empty gutter of a grouped
+    /// message pushed the next one down.
+    static let line: CGFloat = 16
+
+    /// The hover background, inside the row so it never covers its neighbours.
+    @ViewBuilder
+    static func wash(_ color: Color?, heads: Bool) -> some View {
+        if let color {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(color)
+                .padding(.horizontal, 8)
+                .padding(.top, heads ? 9 - above : 0)
+        }
+    }
 }
 
 private struct ConversationView: View {
@@ -584,7 +606,7 @@ private struct MessageView: View, Equatable {
         // Worked out once for the row. A computed property would be walked
         // again for every block, because the loop reads it once per block.
         let album = HTMLBlock.pictures(in: message.blocks)
-        HStack(alignment: .top, spacing: Row.gap) {
+        HStack(alignment: heads ? .top : .firstTextBaseline, spacing: Row.gap) {
             gutter
             VStack(alignment: .leading, spacing: 3) {
                 if heads { name }
@@ -614,10 +636,10 @@ private struct MessageView: View, Equatable {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Row.side)
-        .padding(.top, heads ? 9 : 1)
-        .padding(.bottom, 1)
+        .padding(.top, heads ? 9 : Row.above)
+        .padding(.bottom, Row.below)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(hovered ? theme.hover : .clear)
+        .background { Row.wash(hovered ? theme.hover : nil, heads: heads) }
         // Overlays, so neither moves a message. A row of its own would push
         // the conversation down every time the pointer crossed it.
         .overlay(alignment: .topTrailing) { actions }
@@ -625,12 +647,14 @@ private struct MessageView: View, Equatable {
         // reads as belonging to what you wrote.
         .overlay(alignment: .bottomTrailing) { eye }
         .contentShape(Rectangle())
-        // Leaving is always taken: a row left washed after the pointer has gone
-        // looks stuck.
-        .onHover { moved in
-            guard !moved || ListMotion.settled else { return }
-            hovered = moved
-            guard moved else { return }
+        // Every pointer move, not only entering: a hover refused while the list
+        // was moving, at launch under a still pointer, is taken on the next one.
+        // State changes only when the wash comes or goes. Leaving is always taken.
+        .onContinuousHover { phase in
+            let inside = if case .active = phase { true } else { false }
+            guard inside != hovered, !inside || ListMotion.settled else { return }
+            hovered = inside
+            guard inside else { return }
             selectable = true
             latch.take(message.id) { selectable = false }
         }
@@ -717,6 +741,7 @@ private struct MessageView: View, Equatable {
     private var gutter: some View {
         if heads {
             Avatar(name: message.author, key: message.authorMRI, theme: theme)
+                .padding(.top, Row.faceDrop)
         } else {
             // A continuation line carries no name and no avatar. Its time is
             // there only while you point at it, so the gutter stays quiet.
@@ -724,7 +749,8 @@ private struct MessageView: View, Equatable {
                 .font(.system(size: 9.5))
                 .foregroundStyle(theme.dim)
                 .lineLimit(1)
-                .frame(width: Row.gutter, height: 18, alignment: .trailing)
+                // On the text's baseline: centred, it sat higher than the words.
+                .frame(width: Row.gutter, alignment: .trailing)
         }
     }
 
@@ -1200,8 +1226,9 @@ private struct PendingView: View {
         HStack(alignment: .top, spacing: Row.gap) {
             if heads {
                 Avatar(name: author.isEmpty ? "You" : author, key: key, theme: theme)
+                    .padding(.top, Row.faceDrop)
             } else {
-                Color.clear.frame(width: Row.gutter, height: 18)
+                Color.clear.frame(width: Row.gutter, height: Row.line)
             }
             VStack(alignment: .leading, spacing: 3) {
                 if heads {
@@ -1235,10 +1262,10 @@ private struct PendingView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Row.side)
-        .padding(.top, heads ? 9 : 1)
-        .padding(.bottom, 1)
+        .padding(.top, heads ? 9 : Row.above)
+        .padding(.bottom, Row.below)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(hovered ? theme.hover : .clear)
+        .background { Row.wash(hovered ? theme.hover : nil, heads: heads) }
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .textSelection(.enabled)
