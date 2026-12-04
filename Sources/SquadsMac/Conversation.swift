@@ -239,6 +239,9 @@ final class Conversation: ObservableObject {
     /// has a marker per member, and one of them being ahead is not "read".
     var direct = false
 
+    /// Everyone in the chat on screen but you, to name whoever is typing.
+    var people: [Chat.Person] = []
+
     var me: String?
     /// Shown as the author of a message that has not come back yet.
     var myName = ""
@@ -449,8 +452,11 @@ final class Conversation: ObservableObject {
             Self.deletes(post) ? drop(post.id) : append(post)
         case .messageUpdate(let post):
             update(post)
-        case .typing(_, let from):
-            typing = from.isEmpty ? "Someone" : from
+        case .typing(_, let from, let fromMRI):
+            guard let who = Self.typist(
+                name: from, mri: fromMRI, me: me, names: names, people: people, direct: direct
+            ) else { break }
+            typing = who
             typingUntil = Date().addingTimeInterval(Self.typingLifetime)
         case .read(_, let by, let upTo):
             // Only someone else's marker. Your own moving on another device
@@ -482,6 +488,27 @@ final class Conversation: ObservableObject {
         }
         guard let next = Self.appended(post, to: known, mine: post.fromMRI == me) else { return }
         keep(next, for: post.chat)
+    }
+
+    /// Who to name as typing, or nil when it is you on another device. Teams
+    /// leaves the name off most frames, so it is looked up by MRI in the
+    /// messages, then in the members, whose ids are the end of the MRI.
+    nonisolated static func typist(
+        name: String, mri: String, me: String?,
+        names: [String: String], people: [Chat.Person], direct: Bool
+    ) -> String? {
+        if !mri.isEmpty, mri == me { return nil }
+        if !name.isEmpty { return name }
+        if !mri.isEmpty {
+            if let known = names[mri] { return known }
+            let id = mri.split(separator: ":").last.map(String.init) ?? mri
+            if let person = people.first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame }),
+               !person.name.isEmpty {
+                return person.name
+            }
+        }
+        if direct, people.count == 1, !people[0].name.isEmpty { return people[0].name }
+        return "Someone"
     }
 
     /// Teams never says typing stopped, so the hint is given a life of its own.

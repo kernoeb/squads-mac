@@ -8,7 +8,8 @@ import Foundation
 enum StreamEvent: Sendable, Equatable {
     case message(Post)
     case messageUpdate(Post)
-    case typing(chat: String, from: String)
+    /// `fromMRI` is empty from a CLI older than 0.7.8.
+    case typing(chat: String, from: String, fromMRI: String)
     /// Someone moved their read marker. `by` is the MRI of whoever did, which
     /// is what tells your own read on another device from a colleague's, and
     /// `upTo` is the newest message id they have now seen.
@@ -36,7 +37,7 @@ enum StreamEvent: Sendable, Equatable {
     var chat: String? {
         switch self {
         case .message(let post), .messageUpdate(let post): return post.chat
-        case .typing(let chat, _), .read(let chat, _, _), .unread(let chat, _): return chat
+        case .typing(let chat, _, _), .read(let chat, _, _), .unread(let chat, _): return chat
         case .loss, .presence: return nil
         }
     }
@@ -55,7 +56,7 @@ enum StreamEvent: Sendable, Equatable {
             return post(raw).map(StreamEvent.messageUpdate)
         case "typing":
             guard let chat = raw.chat_id else { return nil }
-            return .typing(chat: chat, from: raw.from ?? "")
+            return .typing(chat: chat, from: raw.from ?? "", fromMRI: raw.from_mri ?? "")
         case "read":
             guard let chat = raw.chat_id else { return nil }
             // Zero from a CLI older than 0.7.0, and from a frame Teams sent

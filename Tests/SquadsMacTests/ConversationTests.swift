@@ -748,3 +748,33 @@ struct ReplyPreviewTests {
         #expect(Conversation.preview(of: message("")) == "Attachment")
     }
 }
+
+struct TypistTests {
+    private let me = "8:orgid:00000000-0000-4000-8000-000000000001"
+    private let ada = Chat.Person(id: "00000000-0000-4000-8000-00000000ada0", name: "Ada Fenwick")
+
+    @Test("your own typing on another device is not shown")
+    func leavesOutYourself() {
+        let who = Conversation.typist(
+            name: "", mri: me, me: me, names: [:], people: [ada], direct: true
+        )
+        #expect(who == nil)
+    }
+
+    @Test("a typing frame with no name is named from the chat's members")
+    func namesFromMembers() {
+        let who = Conversation.typist(
+            name: "", mri: "8:orgid:\(ada.id)", me: me, names: [:], people: [ada], direct: false
+        )
+        #expect(who == "Ada Fenwick")
+    }
+
+    @Test("someone who has spoken is named from their messages first")
+    func namesFromMessages() {
+        let mri = "8:orgid:\(ada.id)"
+        let who = Conversation.typist(
+            name: "", mri: mri, me: me, names: [mri: "Ada F."], people: [ada], direct: false
+        )
+        #expect(who == "Ada F.")
+    }
+}

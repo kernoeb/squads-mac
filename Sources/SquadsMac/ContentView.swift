@@ -245,8 +245,8 @@ private struct ConversationView: View {
                         }
                     }
                     .onChange(of: model.chat) { _, _ in latch.clear() }
-                typingLine
                 Composer(model: model, theme: theme)
+                    .overlay(alignment: .bottom) { typingLine }
             }
             .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
                 model.expireTyping()
@@ -254,17 +254,19 @@ private struct ConversationView: View {
         }
     }
 
-    /// Its own strip above the composer. As an overlay it sat on top of the
-    /// last message, and it takes no room at all when nobody is typing.
+    /// Drawn in the margin under the composer. As a strip above it, it pushed
+    /// the whole chat up each time it came and went.
     @ViewBuilder
     private var typingLine: some View {
         if let typing = model.typing {
             Text("\(typing) is typing…")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.dim)
+                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Row.side)
-                .padding(.bottom, 4)
+                .padding(.horizontal, Row.side + 12)
+                .padding(.bottom, 1)
+                .allowsHitTesting(false)
                 .transition(.opacity)
         }
     }

@@ -180,7 +180,9 @@ final class Session: ObservableObject {
         chats.markRead(id)
         // Whether a read marker in this chat can only be the one other
         // person's. Set before the chat opens, because opening fetches it.
-        conversation.direct = chats.all.first { $0.id == id }?.isDirect == true
+        let chat = chats.all.first { $0.id == id }
+        conversation.direct = chat?.isDirect == true
+        conversation.people = chat?.people ?? []
         // The highlight is one line of the list; opening the chat lays out
         // sixty messages. Both in one pass held the highlight back until the
         // messages were ready, so the second one waits for the first to draw.
