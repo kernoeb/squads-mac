@@ -111,7 +111,12 @@ struct ContentView: View {
     private static let lightsGap: CGFloat = 10
 
     private var sidebar: some View {
-        Sidebar(chats: session.chats, theme: theme) { id in
+        Sidebar(
+            chats: session.chats,
+            calendarShown: session.pane == .calendar,
+            theme: theme,
+            openCalendar: { Task { await session.showCalendar() } }
+        ) { id in
             Timing.click()
             Task { await session.select(id) }
         }
@@ -119,7 +124,10 @@ struct ContentView: View {
 
     @ViewBuilder
     private var conversation: some View {
-        ConversationView(model: session.conversation, theme: theme)
+        switch session.pane {
+        case .chat: ConversationView(model: session.conversation, theme: theme)
+        case .calendar: CalendarView(agenda: session.agenda, theme: theme)
+        }
     }
 }
 
@@ -127,7 +135,9 @@ struct ContentView: View {
 /// `ObservableObject` does not reach the view holding the one that owns it.
 private struct Sidebar: View {
     @ObservedObject var chats: Chats
+    let calendarShown: Bool
     let theme: Theme
+    let openCalendar: () -> Void
     let select: (Chat.ID) -> Void
 
     var body: some View {
@@ -136,6 +146,10 @@ private struct Sidebar: View {
         let _ = Timing.drawn()
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
+                CalendarRow(selected: calendarShown, theme: theme)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: openCalendar)
+                Divider().overlay(theme.rule).padding(.vertical, 4)
                 if let error = chats.error {
                     Text(error)
                         .font(.system(size: 12))

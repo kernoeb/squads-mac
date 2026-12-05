@@ -226,6 +226,10 @@ final class Conversation: ObservableObject {
 
     @Published private(set) var chat: Chat.ID?
 
+    /// Unsent text per chat. Kept here rather than in the composer, which goes
+    /// away while the calendar is on screen.
+    var drafts: [Chat.ID: String] = [:]
+
     /// The newest message of yours the other person has read, as a message id.
     /// Zero when nobody has read anything, when the chat is not a direct one,
     /// or when Teams would not say.

@@ -1,0 +1,39 @@
+[
+  {
+    "id": "AAMkAGFake0001==",
+    "subject": "Sprint review ",
+    "bodyPreview": "Invented meeting for tests.",
+    "start": { "dateTime": "2031-03-04T09:00:00.0000000", "timeZone": "UTC" },
+    "end": { "dateTime": "2031-03-04T09:30:00.0000000", "timeZone": "UTC" },
+    "isAllDay": false,
+    "isCancelled": false,
+    "isOnlineMeeting": true,
+    "location": { "displayName": "Réunion Microsoft Teams", "locationUri": null },
+    "organizer": { "emailAddress": { "name": "Élise Varden", "address": "elise.varden@example.com" } },
+    "attendees": [
+      { "emailAddress": { "name": "Bruno Test", "address": "bruno.test@example.com" }, "status": { "response": "accepted", "time": "2031-03-01T10:00:00Z" }, "type": "required" },
+      { "emailAddress": { "name": "Carla Test", "address": "carla.test@example.com" }, "status": { "response": "none", "time": "0001-01-01T00:00:00Z" }, "type": "required" }
+    ],
+    "responseStatus": { "response": "notResponded", "time": "0001-01-01T00:00:00Z" },
+    "onlineMeeting": { "joinUrl": "https://teams.microsoft.com/l/meetup-join/19%3ameeting_fake%40thread.v2/0" },
+    "onlineMeetingUrl": null,
+    "webLink": "https://outlook.office365.com/owa/?itemid=AAMkAGFake0001"
+  },
+  {
+    "id": "AAMkAGFake0002==",
+    "subject": "Away",
+    "bodyPreview": "",
+    "start": { "dateTime": "2031-03-05T00:00:00.0000000", "timeZone": "UTC" },
+    "end": { "dateTime": "2031-03-06T00:00:00.0000000", "timeZone": "UTC" },
+    "isAllDay": true,
+    "isCancelled": false,
+    "isOnlineMeeting": false,
+    "location": { "displayName": "", "locationUri": null },
+    "organizer": { "emailAddress": { "name": "Bruno Test", "address": "bruno.test@example.com" } },
+    "attendees": [],
+    "responseStatus": { "response": "organizer", "time": "0001-01-01T00:00:00Z" },
+    "onlineMeeting": null,
+    "onlineMeetingUrl": null,
+    "webLink": "https://outlook.office365.com/owa/?itemid=AAMkAGFake0002"
+  }
+]

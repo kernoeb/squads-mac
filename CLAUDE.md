@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 224 tests, swift-testing (not XCTest)
+swift test                       # 244 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```

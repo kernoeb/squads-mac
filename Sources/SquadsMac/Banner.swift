@@ -171,7 +171,15 @@ private struct BannerCard: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Avatar(name: nudge.who, key: nudge.key, theme: theme, size: 32)
+            if nudge.chat == nil {
+                Image(systemName: "calendar")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(theme.accent)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(theme.accent.opacity(0.16)))
+            } else {
+                Avatar(name: nudge.who, key: nudge.key, theme: theme, size: 32)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 name
                 Text(nudge.body)

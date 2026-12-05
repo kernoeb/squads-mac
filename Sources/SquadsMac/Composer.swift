@@ -8,7 +8,6 @@ struct Composer: View {
     let theme: Theme
 
     @State private var text = ""
-    @State private var drafts: [Chat.ID: String] = [:]
     @State private var height: CGFloat = MessageField.line
     @StateObject private var field = Field()
 
@@ -39,10 +38,12 @@ struct Composer: View {
         .padding(.bottom, 16)
         .padding(.top, 4)
         .onChange(of: model.chat) { was, now in
-            if let was { drafts[was] = text }
-            text = now.flatMap { drafts[$0] } ?? ""
+            if let was { model.drafts[was] = text }
+            text = now.flatMap { model.drafts[$0] } ?? ""
             field.focus()
         }
+        .onAppear { text = model.chat.flatMap { model.drafts[$0] } ?? "" }
+        .onDisappear { if let chat = model.chat { model.drafts[chat] = text } }
         // Answering is a thing you start from a message, so the caret belongs
         // in the box the moment you do.
         .onChange(of: model.replying?.id) { _, now in

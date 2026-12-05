@@ -6,13 +6,17 @@ import Foundation
 struct Nudge: Identifiable, Equatable, Sendable {
     /// The message id, so the same message arriving twice shows once.
     let id: String
-    let chat: Chat.ID
+    /// Nil for a meeting reminder, which opens the calendar instead.
+    let chat: Chat.ID?
     /// Who sent it, and the chat's own name when it is a group.
     let who: String
     let group: String?
     /// The MRI, which is what fetches the face and picks its tint.
     let key: String
     let body: String
+    /// How long it stays. A meeting reminder missed in five seconds is a
+    /// meeting missed.
+    var life: Duration = Notifier.life
 }
 
 /// What is worth interrupting someone over, and the dock badge.
@@ -50,6 +54,9 @@ final class Notifier: ObservableObject {
     /// what routes the stream in here in the first place.
     var onOpen: ((Chat.ID) -> Void)?
 
+    /// Opens the calendar, for a meeting reminder.
+    var onOpenCalendar: (() -> Void)?
+
     /// The panel the banners are drawn in, made the first time one is needed.
     ///
     /// Owned here rather than by the app delegate: SwiftUI installs its own
@@ -58,7 +65,7 @@ final class Notifier: ObservableObject {
     private lazy var panel = BannerWindow(notifier: self)
 
     /// How long a banner stays, and how many stack up.
-    static let life: Duration = .seconds(5)
+    nonisolated static let life: Duration = .seconds(5)
     static let most = 3
 
     /// A small sound rather than the system alert. Pick another from
@@ -273,6 +280,29 @@ final class Notifier: ObservableObject {
         return count == 0 ? nil : String(count)
     }
 
+    /// The banner before a meeting. Muting silences it like any other.
+    func remind(_ meeting: Meeting) {
+        guard !muted, let nudge = Self.reminder(for: meeting, hidingText: hidesText) else { return }
+        show(nudge)
+    }
+
+    nonisolated static func reminder(for meeting: Meeting, hidingText: Bool) -> Nudge? {
+        guard meeting.attended else { return nil }
+        let time = Agenda.format(meeting.start, "HH:mm")
+        let subject = meeting.subject.isEmpty ? "Meeting" : meeting.subject
+        return Nudge(
+            id: "meeting:\(Agenda.reminderKey(meeting))",
+            chat: nil,
+            who: hidingText ? "Meeting" : subject,
+            group: nil,
+            key: "",
+            body: hidingText ? "Starts at \(time)" : [
+                "Starts at \(time)", meeting.place,
+            ].compactMap { $0 }.joined(separator: " · "),
+            life: .seconds(60)
+        )
+    }
+
     // MARK: - The stack
 
     /// Every message bannered this session: the ids as a set, and the same ids
@@ -310,7 +340,7 @@ final class Notifier: ObservableObject {
         dismiss(nudge.id)
         NSApp.activate()
         NSApp.windows.first { $0.canBecomeKey }?.makeKeyAndOrderFront(nil)
-        onOpen?(nudge.chat)
+        if let chat = nudge.chat { onOpen?(chat) } else { onOpenCalendar?() }
     }
 
     /// The pointer is over the stack, so nothing goes away under it. Leaving
@@ -334,7 +364,7 @@ final class Notifier: ObservableObject {
         guard !held else { return }
         timers[id]?.cancel()
         timers[id] = Task { [weak self] in
-            try? await Task.sleep(for: Self.life)
+            try? await Task.sleep(for: self?.showing.first { $0.id == id }?.life ?? Self.life)
             guard !Task.isCancelled else { return }
             self?.dismiss(id)
         }

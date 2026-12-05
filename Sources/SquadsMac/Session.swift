@@ -18,10 +18,16 @@ final class Session: ObservableObject {
     @Published private(set) var state: State = .ready
     @Published private(set) var name = ""
 
+    /// What the right-hand side shows: the chat picked in the list, or the
+    /// calendar.
+    enum Pane: Equatable { case chat, calendar }
+    @Published private(set) var pane: Pane = .chat
+
     let stream = Stream()
     let chats = Chats()
     let conversation = Conversation()
     let signIn = SignIn()
+    let agenda = Agenda()
 
     private var sink: AnyCancellable?
     /// Keeps the dock badge equal to the number of unread chats.
@@ -75,6 +81,7 @@ final class Session: ObservableObject {
         // sees you offline while this is the only client you have open.
         MyPresence.claim()
         MyPresence.followSleep()
+        agenda.watch()
 
         // Now the list is on screen and `me` is known, read the top of it in
         // the background so the first chat opened is already there.
@@ -90,6 +97,7 @@ final class Session: ObservableObject {
         guard let failure = chats.error, CLI.saysSignedOut(failure) else { return false }
         state = .signedOut
         stream.stop()
+        agenda.stopWatching()
         // The rows behind the sign-in screen belong to the account that just
         // went away, and so does the count the dock is showing for them.
         Notifier.shared.disarm()
@@ -114,6 +122,8 @@ final class Session: ObservableObject {
         loaded = false
         chats.forget()
         Presences.shared.forget()
+        agenda.forget()
+        if pane == .calendar { Task { await agenda.load() } }
         await begin()
     }
 
@@ -143,6 +153,9 @@ final class Session: ObservableObject {
     private func listen() {
         Notifier.shared.onOpen = { [weak self] id in
             Task { await self?.select(id) }
+        }
+        Notifier.shared.onOpenCalendar = { [weak self] in
+            Task { await self?.showCalendar() }
         }
 
         badge = chats.$all
@@ -176,6 +189,7 @@ final class Session: ObservableObject {
     }
 
     func select(_ id: Chat.ID) async {
+        pane = .chat
         chats.open = id
         chats.markRead(id)
         // Whether a read marker in this chat can only be the one other
@@ -188,6 +202,14 @@ final class Session: ObservableObject {
         // messages were ready, so the second one waits for the first to draw.
         await nextFrame()
         await conversation.open(id)
+    }
+
+    /// Nothing is open in the list while the calendar shows, so a message
+    /// landing in the chat behind it stays unread and can earn a banner.
+    func showCalendar() async {
+        pane = .calendar
+        chats.open = nil
+        await agenda.load()
     }
 
     /// Resumes once the run loop has drawn the frame carrying whatever the
@@ -214,6 +236,7 @@ final class Session: ObservableObject {
         await chats.load()
         if signedOut() { return }
         await conversation.reload()
+        if pane == .calendar { await agenda.load(force: true) }
         stream.clearLoss()
     }
 }
