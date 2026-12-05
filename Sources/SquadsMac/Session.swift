@@ -96,6 +96,7 @@ final class Session: ObservableObject {
     private func signedOut() -> Bool {
         guard let failure = chats.error, CLI.saysSignedOut(failure) else { return false }
         state = .signedOut
+        signIn.refused(failure)
         stream.stop()
         agenda.stopWatching()
         // The rows behind the sign-in screen belong to the account that just
@@ -125,6 +126,7 @@ final class Session: ObservableObject {
         agenda.forget()
         if pane == .calendar { Task { await agenda.load() } }
         await begin()
+        if state == .ready { signIn.settled() }
     }
 
     /// Kills the watch child and gives your availability back to Teams. Called

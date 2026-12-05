@@ -203,10 +203,14 @@ enum CLI {
     /// token that died between the check and the request: `invalid_grant` is
     /// Microsoft saying the refresh token is finished, whatever the wording
     /// around it.
+    ///
+    /// A 401 is the Teams token refused while the Graph one still works:
+    /// `auth status` says signed in and `auth refresh` does not cure it.
     static func saysSignedOut(_ complaint: String) -> Bool {
         complaint.contains("Not authenticated")
             || complaint.contains("invalid_grant")
             || complaint.contains("Failed to renew refresh token")
+            || complaint.contains("401 Unauthorized")
     }
 
     /// The error worth showing. The CLI puts an update banner on stderr on

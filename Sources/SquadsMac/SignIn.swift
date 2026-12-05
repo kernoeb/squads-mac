@@ -81,6 +81,19 @@ final class SignIn: ObservableObject {
         step = .idle
     }
 
+    /// The token was stored, but the chats still refuse it. Said here, or the
+    /// screen keeps saying it is loading them.
+    func refused(_ why: String) {
+        guard step == .done else { return }
+        step = .failed("Signed in, but Teams still refuses the token: \(why)")
+    }
+
+    /// The chats came in. A token that dies later needs a new sign-in, not
+    /// the message above.
+    func settled() {
+        if step == .done { step = .idle }
+    }
+
     func copyCode() {
         guard case .waiting(let code) = step else { return }
         NSPasteboard.general.clearContents()

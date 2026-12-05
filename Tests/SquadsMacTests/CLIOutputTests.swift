@@ -66,4 +66,12 @@ struct CLIOutputTests {
         #expect(CLI.saysSignedOut(complaint))
         #expect(!CLI.saysSignedOut("Failed to renew presence: 503 Service Unavailable"))
     }
+
+    @Test("a Teams token refused with a 401 counts as signed out")
+    func readsSignOutFromA401() {
+        let complaint = #"Failed to get conversations: 401 Unauthorized - {"errorCode":911,"message":"Authentication failed."}"#
+        #expect(CLI.saysSignedOut(complaint))
+        #expect(CLI.saysSignedOut("Failed to get user details: 401 Unauthorized - "))
+        #expect(!CLI.saysSignedOut("Failed to get conversations: 403 Forbidden"))
+    }
 }
