@@ -290,6 +290,16 @@ struct NotifierTests {
         #expect(Notifier.kept(nudges, limit: 3).map(\.id) == ["3", "4", "5"])
     }
 
+    @Test("a burst of messages does not push out a meeting reminder")
+    func keepsTheReminder() {
+        let reminder = Nudge(id: "m", chat: nil, who: "Standup", group: nil, key: "", body: "b")
+        let nudges = [reminder] + (1...3).map {
+            Nudge(id: "\($0)", chat: "c", who: "Alice", group: nil, key: "k", body: "b")
+        }
+
+        #expect(Notifier.kept(nudges, limit: 3).map(\.id) == ["m", "2", "3"])
+    }
+
     // MARK: - Where the banner goes
 
     @Test("the stack grows downwards from the top right corner")

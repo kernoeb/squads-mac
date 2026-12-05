@@ -325,9 +325,14 @@ final class Notifier: ObservableObject {
         wait(for: nudge.id)
     }
 
-    /// The newest `limit`, in the order they arrived.
+    /// The newest `limit`, in the order they arrived. A message goes before a
+    /// meeting reminder, or three messages in its minute would hide the meeting.
     nonisolated static func kept(_ nudges: [Nudge], limit: Int) -> [Nudge] {
-        nudges.count <= limit ? nudges : Array(nudges.suffix(limit))
+        var kept = nudges
+        while kept.count > limit {
+            kept.remove(at: kept.firstIndex { $0.chat != nil } ?? 0)
+        }
+        return kept
     }
 
     func dismiss(_ id: Nudge.ID) {
