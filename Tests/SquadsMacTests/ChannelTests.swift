@@ -103,4 +103,21 @@ struct ChannelTests {
         #expect(Channels.shown(team, all: false, open: team[1].id).map(\.name) == ["General", "gadgets"])
         #expect(Channels.shown(team, all: true, open: nil).count == 2)
     }
+
+    @Test("the disk copy keeps the list but not unread, and expires")
+    func caches() throws {
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "channels-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let rows = channels.map {
+            ChannelsCache.Row(id: $0.id, name: $0.name, teamID: $0.teamID, team: $0.team, favorite: $0.favorite)
+        }
+        let written = Date(timeIntervalSince1970: 1_795_000_000)
+        ChannelsCache.write(rows, to: file, at: written)
+
+        let back = try #require(ChannelsCache.read(from: file, now: written))
+        #expect(back == rows)
+        #expect(back.map(\.channel).allSatisfy { !$0.unread })
+        #expect(ChannelsCache.read(from: file, now: written.addingTimeInterval(8 * 24 * 3600)) == nil)
+    }
 }

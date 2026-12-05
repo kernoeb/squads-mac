@@ -88,6 +88,12 @@ final class Session: ObservableObject {
         MyPresence.followSleep()
         agenda.watch()
 
+        // Read ahead, so the Channels tab is ready before anyone opens it.
+        Task {
+            await channels.restore()
+            if !channels.loaded, !channels.loading { await channels.load() }
+        }
+
         // Now the list is on screen and `me` is known, read the top of it in
         // the background so the first chat opened is already there.
         conversation.prefetch(chats.all.map(\.id))

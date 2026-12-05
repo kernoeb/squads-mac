@@ -52,6 +52,7 @@ final class Channels: ObservableObject {
         do {
             let fetched = try await CLI.json([Channel].self, ["teams", "channels"])
             all = fetched
+            ChannelsCache.keep(fetched)
             // Opening a channel reads it, and the fetch can have left before that.
             if let open { markRead(open) }
             error = nil
@@ -66,6 +67,16 @@ final class Channels: ObservableObject {
         error = nil
         open = nil
         loaded = false
+        ChannelsCache.forget()
+    }
+
+    /// Paints the list the last run left, until the fetch lands. Unread is
+    /// not kept: it is a claim about this minute.
+    func restore() async {
+        guard all.isEmpty, let rows = await Task.detached(operation: { ChannelsCache.read() }).value
+        else { return }
+        guard all.isEmpty else { return }
+        all = rows.map(\.channel)
     }
 
     /// The teams in the order Teams lists them, each with its channels.
@@ -112,5 +123,64 @@ final class Channels: ObservableObject {
               let at = all.firstIndex(where: { $0.id == post.chat })
         else { return }
         all[at].unread = true
+    }
+}
+
+/// The channel list as the last run left it. `teams channels` takes about
+/// 3 seconds, so the tab paints this first.
+enum ChannelsCache {
+    struct Row: Codable, Equatable, Sendable {
+        let id: String
+        let name: String
+        let teamID: String
+        let team: String
+        let favorite: Bool
+
+        var channel: Channel {
+            Channel(
+                id: id, name: name, teamID: teamID, team: team,
+                unread: false, favorite: favorite, lastActivity: nil
+            )
+        }
+    }
+
+    static func read(from file: URL = Self.file, now: Date = Date()) -> [Row]? {
+        guard
+            let data = try? Data(contentsOf: file),
+            let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
+            snapshot.version == version,
+            now.timeIntervalSince(snapshot.written) < ChatsCache.keepFor,
+            !snapshot.channels.isEmpty
+        else { return nil }
+        return snapshot.channels
+    }
+
+    static func write(_ rows: [Row], to file: URL = Self.file, at written: Date = Date()) {
+        guard let data = try? JSONEncoder().encode(Snapshot(written: written, channels: rows)) else {
+            return
+        }
+        try? data.write(to: file, options: .atomic)
+    }
+
+    static func keep(_ channels: [Channel]) {
+        let rows = channels.map {
+            Row(id: $0.id, name: $0.name, teamID: $0.teamID, team: $0.team, favorite: $0.favorite)
+        }
+        Task.detached(priority: .background) { write(rows) }
+    }
+
+    static func forget(file: URL = Self.file) {
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    static let file = ChatsCache.file.deletingLastPathComponent()
+        .appending(path: "squads-mac-channels.json")
+
+    static let version = 1
+
+    private struct Snapshot: Codable {
+        var version = ChannelsCache.version
+        var written: Date
+        var channels: [Row]
     }
 }
