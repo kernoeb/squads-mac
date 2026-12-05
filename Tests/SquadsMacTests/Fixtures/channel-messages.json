@@ -1,0 +1,62 @@
+[
+  {
+    "id": "1795420800000",
+    "composeTime": "2026-11-23T08:00:00.000Z",
+    "originalArrivalTime": "2026-11-23T08:00:00.000Z",
+    "containerId": "19:00000000000000000000000000000c01@thread.tacv2",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:00000000000000000000000000000c01@thread.tacv2;messageid=1795165200000",
+    "from": "8:orgid:00000000-0000-4000-8000-000000000003",
+    "imDisplayName": "Cleo Test",
+    "messageType": "RichText/Html",
+    "content": "<p>Late thanks for the widget.</p>",
+    "properties": {}
+  },
+  {
+    "id": "1795341600000",
+    "composeTime": "2026-11-22T10:00:00.000Z",
+    "originalArrivalTime": "2026-11-22T10:00:00.000Z",
+    "containerId": "19:00000000000000000000000000000c01@thread.tacv2",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:00000000000000000000000000000c01@thread.tacv2;messageid=1795341600000",
+    "from": "8:orgid:00000000-0000-4000-8000-000000000002",
+    "imDisplayName": "Ben Sample",
+    "messageType": "RichText/Html",
+    "content": "<p>Who can review the gadget notes?</p>",
+    "properties": {}
+  },
+  {
+    "id": "1795262400000",
+    "composeTime": "2026-11-21T12:00:00.000Z",
+    "originalArrivalTime": "2026-11-21T12:00:00.000Z",
+    "containerId": "19:00000000000000000000000000000c01@thread.tacv2",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:00000000000000000000000000000c01@thread.tacv2;messageid=1795000000000",
+    "from": "8:orgid:00000000-0000-4000-8000-000000000001",
+    "imDisplayName": "Ada Example",
+    "messageType": "RichText/Html",
+    "content": "<p>Answering an older post.</p>",
+    "properties": {}
+  },
+  {
+    "id": "1795167000000",
+    "composeTime": "2026-11-20T09:30:00.000Z",
+    "originalArrivalTime": "2026-11-20T09:30:00.000Z",
+    "containerId": "19:00000000000000000000000000000c01@thread.tacv2",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:00000000000000000000000000000c01@thread.tacv2;messageid=1795165200000",
+    "from": "8:orgid:00000000-0000-4000-8000-000000000002",
+    "imDisplayName": "Ben Sample",
+    "messageType": "RichText/Html",
+    "content": "<p>Nice work.</p>",
+    "properties": {}
+  },
+  {
+    "id": "1795165200000",
+    "composeTime": "2026-11-20T09:00:00.000Z",
+    "originalArrivalTime": "2026-11-20T09:00:00.000Z",
+    "containerId": "19:00000000000000000000000000000c01@thread.tacv2",
+    "conversationLink": "https://teams.microsoft.com/api/chatsvc/emea/v1/users/ME/conversations/19:00000000000000000000000000000c01@thread.tacv2;messageid=1795165200000",
+    "from": "8:orgid:00000000-0000-4000-8000-000000000001",
+    "imDisplayName": "Ada Example",
+    "messageType": "RichText/Html",
+    "content": "<p>Widget release is out.</p>",
+    "properties": {}
+  }
+]

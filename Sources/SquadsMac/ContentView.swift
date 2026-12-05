@@ -111,15 +111,29 @@ struct ContentView: View {
     private static let lightsGap: CGFloat = 10
 
     private var sidebar: some View {
-        Sidebar(
-            chats: session.chats,
-            calendarShown: session.pane == .calendar,
-            theme: theme,
-            openCalendar: { Task { await session.showCalendar() } }
-        ) { id in
-            Timing.click()
-            Task { await session.select(id) }
+        VStack(spacing: 0) {
+            // Above the switch: it belongs to neither list.
+            CalendarRow(selected: session.pane == .calendar, theme: theme)
+                .contentShape(Rectangle())
+                .onTapGesture { Task { await session.showCalendar() } }
+                .padding(.top, 10)
+            SidebarTabs(tab: session.tab, theme: theme) { tab in
+                Task { await session.showTab(tab) }
+            }
+            switch session.tab {
+            case .chats:
+                Sidebar(chats: session.chats, theme: theme) { id in
+                    Timing.click()
+                    Task { await session.select(id) }
+                }
+            case .channels:
+                ChannelSidebar(channels: session.channels, theme: theme) { id in
+                    Task { await session.showChannel(id) }
+                }
+            }
         }
+        .frame(width: 268)
+        .background(theme.panel.opacity(0.5))
     }
 
     @ViewBuilder
@@ -135,9 +149,7 @@ struct ContentView: View {
 /// `ObservableObject` does not reach the view holding the one that owns it.
 private struct Sidebar: View {
     @ObservedObject var chats: Chats
-    let calendarShown: Bool
     let theme: Theme
-    let openCalendar: () -> Void
     let select: (Chat.ID) -> Void
 
     var body: some View {
@@ -146,10 +158,6 @@ private struct Sidebar: View {
         let _ = Timing.drawn()
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
-                CalendarRow(selected: calendarShown, theme: theme)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: openCalendar)
-                Divider().overlay(theme.rule).padding(.vertical, 4)
                 if let error = chats.error {
                     Text(error)
                         .font(.system(size: 12))
@@ -170,8 +178,127 @@ private struct Sidebar: View {
             .padding(.vertical, 10)
         }
         .scrollContentBackground(.hidden)
-        .frame(width: 268)
-        .background(theme.panel.opacity(0.5))
+    }
+}
+
+/// Chats or channels, above the list.
+private struct SidebarTabs: View {
+    let tab: Session.Tab
+    let theme: Theme
+    let pick: (Session.Tab) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            button("Chats", .chats)
+            button("Channels", .channels)
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 7).fill(theme.panel.opacity(0.7)))
+        .padding(.horizontal, Row.side - 6)
+        .padding(.top, 10)
+    }
+
+    private func button(_ title: String, _ value: Session.Tab) -> some View {
+        Button { pick(value) } label: {
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(tab == value ? theme.text : theme.dim)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+                .background {
+                    if tab == value {
+                        RoundedRectangle(cornerRadius: 5).fill(theme.accent.opacity(0.16))
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The channels of every team, under its team's name. Favourites only, the
+/// way Teams lists them, until the team is unfolded.
+private struct ChannelSidebar: View {
+    @ObservedObject var channels: Channels
+    let theme: Theme
+    let select: (Channel.ID) -> Void
+
+    @State private var unfolded: Set<String> = []
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if let error = channels.error {
+                    Text(error)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color(hex: 0xE05561))
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                }
+                if channels.all.isEmpty, channels.loading {
+                    ForEach(0..<8, id: \.self) { _ in Placeholder(theme: theme) }
+                }
+                ForEach(channels.teams, id: \.channels.first?.teamID) { team in
+                    Text(team.team)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.dim)
+                        .lineLimit(1)
+                        .padding(.horizontal, Row.side)
+                        .padding(.top, 12)
+                        .padding(.bottom, 2)
+                    let id = team.channels.first?.teamID ?? ""
+                    let all = unfolded.contains(id)
+                    let shown = Channels.shown(team.channels, all: all, open: channels.open)
+                    ForEach(shown) { channel in
+                        ChannelRow(channel: channel, selected: channel.id == channels.open, theme: theme)
+                            .contentShape(Rectangle())
+                            .onTapGesture { select(channel.id) }
+                    }
+                    if all || shown.count < team.channels.count {
+                        Button(all ? "Show fewer channels" : "Show all channels") {
+                            if all { unfolded.remove(id) } else { unfolded.insert(id) }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.accent)
+                        .padding(.leading, Row.side + 22)
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            .padding(.bottom, 10)
+        }
+        .scrollContentBackground(.hidden)
+    }
+}
+
+private struct ChannelRow: View {
+    let channel: Channel
+    let selected: Bool
+    let theme: Theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("#")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(theme.dim)
+                .frame(width: 14)
+            Text(channel.name)
+                .font(.system(size: 13, weight: channel.unread ? .semibold : .regular))
+                .foregroundStyle(theme.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            if channel.unread {
+                Circle()
+                    .fill(theme.accent)
+                    .frame(width: 6, height: 6)
+            }
+        }
+        .padding(.horizontal, Row.side)
+        .padding(.vertical, 5)
+        .background(selected ? theme.accent.opacity(0.16) : .clear)
     }
 }
 
@@ -226,6 +353,8 @@ enum Row {
     static let side: CGFloat = 18
     static let gutter: CGFloat = 28
     static let gap: CGFloat = 10
+    /// How far a channel reply sits in from its post: past the post's face.
+    static let reply: CGFloat = 38
     /// Long lines are tiring to read. The row itself stays full width, so the
     /// hover wash still reads as a row rather than a card.
     static let column: CGFloat = 760
@@ -281,8 +410,10 @@ private struct ConversationView: View {
                         }
                     }
                     .onChange(of: model.chat) { _, _ in latch.clear() }
-                Composer(model: model, theme: theme)
-                    .overlay(alignment: .bottom) { typingLine }
+                if !model.threaded {
+                    Composer(model: model, theme: theme)
+                        .overlay(alignment: .bottom) { typingLine }
+                }
             }
             .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
                 model.expireTyping()
@@ -337,8 +468,14 @@ private struct MessageColumn: View {
                     .padding(.horizontal, Row.side)
                     .padding(.bottom, 12)
             }
-            ForEach(lines) { line in
-                row(line, names: names, receipted: receipted)
+            if model.threaded {
+                ForEach(Message.threads(lines), id: \.first?.id) { thread in
+                    card(thread, names: names, receipted: receipted)
+                }
+            } else {
+                ForEach(lines) { line in
+                    row(line, names: names, receipted: receipted)
+                }
             }
             ForEach(model.pending) { entry in
                 PendingView(
@@ -362,6 +499,41 @@ private struct MessageColumn: View {
         .frame(minHeight: floor, alignment: .bottom)
     }
 
+    /// A channel post and its replies, in a card of their own.
+    private func card(
+        _ thread: [Message.Line], names: [String: String], receipted: Message.ID?
+    ) -> some View {
+        let replies = thread.filter(\.indents).count
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(thread) { line in
+                if line.indents, line.id == thread.first(where: \.indents)?.id {
+                    HStack(spacing: 8) {
+                        Text(replies == 1 ? "1 reply" : "\(replies) replies")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(theme.dim)
+                        Rectangle().fill(theme.rule).frame(height: 1)
+                    }
+                    .padding(.leading, Row.side + Row.reply)
+                    .padding(.trailing, Row.side)
+                    .padding(.top, 8)
+                }
+                row(line, names: names, receipted: receipted)
+            }
+        }
+        .padding(.bottom, 6)
+        .background {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(theme.panel.opacity(0.55))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(theme.rule, lineWidth: 1)
+                }
+        }
+        .frame(maxWidth: Row.column + 2 * Row.side, alignment: .leading)
+        .padding(.horizontal, Row.side - 6)
+        .padding(.bottom, 12)
+    }
+
     /// One message. Lifted out of the column because the type checker gives
     /// up on an expression this size, not because it is a view of its own.
     private func row(
@@ -373,6 +545,8 @@ private struct MessageColumn: View {
         return MessageView(
             message: message,
             heads: line.heads,
+            indents: line.indents,
+            readOnly: model.threaded,
             theme: theme,
             receipted: message.id == receipted,
             downloads: model.downloads,
@@ -585,6 +759,8 @@ private struct MessageView: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message
             && lhs.heads == rhs.heads
+            && lhs.indents == rhs.indents
+            && lhs.readOnly == rhs.readOnly
             && lhs.theme == rhs.theme
             && lhs.names == rhs.names
             && lhs.receipted == rhs.receipted
@@ -595,6 +771,10 @@ private struct MessageView: View, Equatable {
 
     let message: Message
     let heads: Bool
+    /// A reply in a channel, set in under the post it answers.
+    let indents: Bool
+    /// A channel: nothing to reply with, react with or delete.
+    let readOnly: Bool
     let theme: Theme
     /// Whether this is the newest message of yours the other person has read.
     let receipted: Bool
@@ -656,7 +836,7 @@ private struct MessageView: View, Equatable {
                             reactions: message.reactions,
                             names: names,
                             theme: theme,
-                            toggle: react
+                            toggle: readOnly ? { _ in } : react
                         )
                     }
                 }
@@ -664,6 +844,7 @@ private struct MessageView: View, Equatable {
             .frame(maxWidth: Row.column, alignment: .leading)
             Spacer(minLength: 0)
         }
+        .padding(.leading, indents ? Row.reply : 0)
         .padding(.horizontal, Row.side)
         .padding(.top, heads ? 9 : Row.above)
         .padding(.bottom, Row.below)
@@ -710,7 +891,7 @@ private struct MessageView: View, Equatable {
     /// the picker it opened is still up.
     @ViewBuilder
     private var actions: some View {
-        if hovered || picking || confirming {
+        if (hovered || picking || confirming) && !readOnly {
             HStack(spacing: 4) {
                 Button(action: reply) {
                     chip("arrowshape.turn.up.left")

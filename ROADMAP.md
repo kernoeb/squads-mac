@@ -3,11 +3,11 @@
 Where SquadsMac stands against `squads-cli`, which does the work, and against
 `squads-app`, the Android client that got there first.
 
-The app calls nineteen CLI commands today: `chats list`, `chats messages`,
+The app calls twenty CLI commands today: `chats list`, `chats messages`,
 `chats send`, `chats reply`, `chats read`, `chats receipts`, `chats react`,
 `chats reactions`, `chats delete`, `chats download-file`, `chats download-image`,
 `emoji list`, `emoji image`, `users me`, `users photo`, `users presence --set`,
-`auth login`, `calendar list`, and the long-lived `watch`.
+`auth login`, `calendar list`, `teams channels`, and the long-lived `watch`.
 
 ## Possible today
 
@@ -15,7 +15,7 @@ The CLI already does these. Only the window is missing.
 
 | Feature | Command | Note |
 |---|---|---|
-| Teams channels | `teams list`, `teams channels`, `teams messages`, `teams post`, `teams reply`, `teams react` | A whole screen in squads-app |
+| Channel actions | `teams post`, `teams reply`, `teams react` | Channels are read-only: no posting, replying or reacting |
 | Send attachments | `chats send --attachments` | Files can be downloaded but not sent |
 | Start a chat | `chats create`, `chats send --to` | You can only talk in chats that already exist |
 | Search | `search`, `chats list --search` | squads-app has a search screen |

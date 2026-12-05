@@ -23,8 +23,13 @@ final class Session: ObservableObject {
     enum Pane: Equatable { case chat, calendar }
     @Published private(set) var pane: Pane = .chat
 
+    /// Which list the sidebar shows.
+    enum Tab: Equatable { case chats, channels }
+    @Published private(set) var tab: Tab = .chats
+
     let stream = Stream()
     let chats = Chats()
+    let channels = Channels()
     let conversation = Conversation()
     let signIn = SignIn()
     let agenda = Agenda()
@@ -122,11 +127,13 @@ final class Session: ObservableObject {
         started = false
         loaded = false
         chats.forget()
+        channels.forget()
         Presences.shared.forget()
         agenda.forget()
         if pane == .calendar { Task { await agenda.load() } }
         await begin()
         if state == .ready { signIn.settled() }
+        if tab == .channels { await channels.load() }
     }
 
     /// Kills the watch child and gives your availability back to Teams. Called
@@ -168,12 +175,14 @@ final class Session: ObservableObject {
         sink = stream.events.sink { [weak self] event in
             guard let self else { return }
             chats.apply(event)
+            channels.apply(event, me: chats.me)
             conversation.apply(event)
             Presences.shared.apply(event)
             // After the chat list, which is where the banner reads the chat's
             // own name from, and which has just moved this chat to the top.
             Notifier.shared.apply(
-                event, me: chats.me, myName: name, open: chats.open, chats: chats.all
+                event, me: chats.me, myName: name, open: channels.open ?? chats.open,
+                chats: chats.all
             )
             // The socket dropped events, so what is on screen may have holes.
             // Except at startup: the socket reports its backlog as soon as it
@@ -191,7 +200,15 @@ final class Session: ObservableObject {
     }
 
     func select(_ id: Chat.ID) async {
+        // A banner for a post that names you hands over a channel id.
+        if Channel.isChannel(id) {
+            await showChannel(id)
+            return
+        }
         pane = .chat
+        // A banner can open a chat while the channels are listed.
+        tab = .chats
+        channels.open = nil
         chats.open = id
         chats.markRead(id)
         // Whether a read marker in this chat can only be the one other
@@ -206,11 +223,34 @@ final class Session: ObservableObject {
         await conversation.open(id)
     }
 
+    func showTab(_ next: Tab) async {
+        tab = next
+        if next == .channels, !channels.loaded, !channels.loading { await channels.load() }
+    }
+
+    /// Opens a team channel, read only. Nothing in the chat list is open
+    /// meanwhile, so a message there can still earn a banner.
+    func showChannel(_ id: Channel.ID) async {
+        pane = .chat
+        // Not awaited: a banner should not wait on the channel list. The load
+        // marks this channel read once it lands.
+        tab = .channels
+        if !channels.loaded, !channels.loading { Task { await channels.load() } }
+        chats.open = nil
+        channels.open = id
+        channels.markRead(id)
+        conversation.direct = false
+        conversation.people = []
+        await nextFrame()
+        await conversation.open(id)
+    }
+
     /// Nothing is open in the list while the calendar shows, so a message
     /// landing in the chat behind it stays unread and can earn a banner.
     func showCalendar() async {
         pane = .calendar
         chats.open = nil
+        channels.open = nil
         await agenda.load()
     }
 
@@ -237,6 +277,7 @@ final class Session: ObservableObject {
         defer { resyncing = false }
         await chats.load()
         if signedOut() { return }
+        if channels.loaded || tab == .channels { await channels.load() }
         await conversation.reload()
         if pane == .calendar { await agenda.load(force: true) }
         stream.clearLoss()

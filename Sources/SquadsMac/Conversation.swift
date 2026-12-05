@@ -16,6 +16,11 @@ struct Message: Identifiable, Equatable {
     var edited = false
     /// Who reacted and with what, in the order Teams groups them.
     var reactions: [Reaction] = []
+    /// In a channel, the post this message belongs to: its own id for the post
+    /// itself. Nil in a chat, where nothing is threaded.
+    var thread: ID?
+
+    var isReply: Bool { thread != nil && thread != id }
 
     static func == (lhs: Message, rhs: Message) -> Bool {
         lhs.id == rhs.id
@@ -27,6 +32,7 @@ struct Message: Identifiable, Equatable {
             && lhs.files == rhs.files
             && lhs.reactions == rhs.reactions
             && lhs.blocks == rhs.blocks
+            && lhs.thread == rhs.thread
     }
 }
 
@@ -46,6 +52,18 @@ extension Message {
         messages.sorted(by: before)
     }
 
+    /// A channel's order: each post followed by its replies, and the post most
+    /// recently replied to last, so whatever is new is at the end.
+    static func threaded(_ messages: [Message]) -> [Message] {
+        let threads = Dictionary(grouping: ordered(messages)) { $0.thread ?? $0.id }
+        return threads.values
+            .sorted { before($0.last!, $1.last!) }
+            .flatMap { thread in
+                // The post first, even when a reply was stamped earlier.
+                thread.filter { !$0.isReply } + thread.filter(\.isReply)
+            }
+    }
+
     /// A message id as the number Teams means by it, so 100 follows 99 rather
     /// than preceding it. Anything unparseable sorts before every real id.
     private static func rank(_ id: ID) -> (Int64, String) {
@@ -61,6 +79,8 @@ extension Message {
     /// person, close together, read as a single turn.
     static func heads(_ message: Message, after previous: Message?) -> Bool {
         guard let previous else { return true }
+        // A new post in a channel starts afresh, whoever wrote the last reply.
+        guard previous.thread == message.thread else { return true }
         guard previous.authorMRI == message.authorMRI else { return true }
         guard Calendar.current.isDate(previous.at, inSameDayAs: message.at) else { return true }
         return message.at.timeIntervalSince(previous.at) > groupGap
@@ -70,7 +90,24 @@ extension Message {
     struct Line: Identifiable {
         let message: Message
         let heads: Bool
+        /// A reply drawn under its post. One whose post was not fetched is
+        /// drawn like a post: there is nothing above it to hang from.
+        var indents = false
         var id: Message.ID { message.id }
+    }
+
+    /// Runs of lines that share a thread, for a channel drawn as one card per post.
+    static func threads(_ lines: [Line]) -> [[Line]] {
+        var out: [[Line]] = []
+        for line in lines {
+            let key = line.message.thread ?? line.id
+            if let last = out.last?.last, (last.message.thread ?? last.id) == key {
+                out[out.count - 1].append(line)
+            } else {
+                out.append([line])
+            }
+        }
+        return out
     }
 
     /// Every message paired with whether it heads a run, in one pass.
@@ -81,10 +118,12 @@ extension Message {
     /// live one by that place reads past its end the moment a message has been
     /// deleted.
     static func lines(_ messages: [Message]) -> [Line] {
-        messages.enumerated().map { index, message in
+        let posts = Set(messages.filter { $0.thread == $0.id }.map(\.id))
+        return messages.enumerated().map { index, message in
             Line(
                 message: message,
-                heads: heads(message, after: index > 0 ? messages[index - 1] : nil)
+                heads: heads(message, after: index > 0 ? messages[index - 1] : nil),
+                indents: message.isReply && posts.contains(message.thread ?? "")
             )
         }
     }
@@ -142,6 +181,13 @@ struct FetchedMessage: Decodable {
     let composeTime: String?
     let originalArrivalTime: String?
     let properties: Properties?
+    /// Ends with `;messageid=<post>` in a channel, which is how a reply names
+    /// the post it answers.
+    var conversationLink: String? = nil
+
+    var thread: String? {
+        conversationLink?.components(separatedBy: ";messageid=").dropFirst().first
+    }
 
     struct Properties: Decodable {
         let files: [File]?
@@ -252,6 +298,18 @@ final class Conversation: ObservableObject {
     /// Whether the chat on screen has exactly one other person in it. A group
     /// has a marker per member, and one of them being ahead is not "read".
     var direct = false
+    /// Whether a post landed in the open channel while it was being read.
+    private var rereadOwed = false
+
+    private func reread() async {
+        repeat {
+            rereadOwed = false
+            await reload()
+        } while rereadOwed && threaded
+    }
+
+    /// A team channel: replies drawn under their post, and nothing to send.
+    private(set) var threaded = false
 
     /// Everyone in the chat on screen but you, to name whoever is typing.
     var people: [Chat.Person] = []
@@ -282,6 +340,9 @@ final class Conversation: ObservableObject {
         guard chat != self.chat else { return }
         let began = ContinuousClock.now
         self.chat = chat
+        rereadOwed = false
+        // Set with the id, so no event lands between them on the wrong path.
+        threaded = Channel.isChannel(chat)
         typing = nil
         readUpTo = 0
         replying = nil
@@ -383,7 +444,7 @@ final class Conversation: ObservableObject {
     /// The only way messages reach the screen, so the order cannot depend on
     /// which source got here first.
     private func show(_ next: [Message]) {
-        let ordered = Message.ordered(next)
+        let ordered = threaded ? Message.threaded(next) : Message.ordered(next)
         // A reload usually finds exactly what is already on screen. Assigning
         // it anyway rebuilds every row for no change.
         guard ordered != messages else { return }
@@ -460,6 +521,11 @@ final class Conversation: ObservableObject {
             return
         }
         switch event {
+        case .message where threaded:
+            // A pushed message does not say which post it answers, so the
+            // channel is read again rather than guessed at. A burst of posts
+            // waits for the read already running, then gets one more.
+            if loading { rereadOwed = true } else { Task { await reread() } }
         case .message(let post):
             // A delete arrives as a message of its own, emptied, as well as an
             // update. Appending that puts back the row just taken away, and the
@@ -494,7 +560,9 @@ final class Conversation: ObservableObject {
     /// conversation, and a cache holding nothing else would paint a chat of one
     /// line before the fetch filled it in.
     private func remember(_ event: StreamEvent) {
-        guard case .message(let post) = event, let known = cache[post.chat] else { return }
+        guard case .message(let post) = event, !Channel.isChannel(post.chat),
+              let known = cache[post.chat]
+        else { return }
         // A delete reaches a chat off screen the same way, and the cache is what
         // that chat paints from next time it is opened.
         guard !Self.deletes(post) else {
@@ -1039,7 +1107,8 @@ final class Conversation: ObservableObject {
             blocks: HTMLText.render(raw.content ?? ""),
             mine: raw.from != nil && raw.from == me,
             files: (raw.properties?.files ?? []).compactMap(Attachment.init),
-            reactions: Reaction.from(raw.properties?.emotions, me: me)
+            reactions: Reaction.from(raw.properties?.emotions, me: me),
+            thread: raw.thread
         )
     }
 }

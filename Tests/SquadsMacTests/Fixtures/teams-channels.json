@@ -1,0 +1,29 @@
+[
+  {
+    "id": "19:00000000000000000000000000000c01@thread.tacv2",
+    "name": "General",
+    "team_id": "19:00000000000000000000000000000t01@thread.tacv2",
+    "team": "Widget Team",
+    "unread": "No",
+    "favorite": true,
+    "last_activity": "2026-11-23T08:00:00.0000000Z"
+  },
+  {
+    "id": "19:00000000000000000000000000000c02@thread.tacv2",
+    "name": "gadgets",
+    "team_id": "19:00000000000000000000000000000t01@thread.tacv2",
+    "team": "Widget Team",
+    "unread": "Yes",
+    "favorite": false,
+    "last_activity": ""
+  },
+  {
+    "id": "19:00000000000000000000000000000t02@thread.tacv2",
+    "name": "General",
+    "team_id": "19:00000000000000000000000000000t02@thread.tacv2",
+    "team": "Example Org",
+    "unread": "No",
+    "favorite": false,
+    "last_activity": ""
+  }
+]

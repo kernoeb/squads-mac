@@ -38,8 +38,9 @@ if [ -x "$CLI" ]; then
     # Things no flag shows: the sign-in screen drives `auth login --format
     # json`, the chat list follows the `unread` event, the read receipt needs
     # `chats receipts` and `read_upto`, `chats reply` answered 404 before 0.7.1,
-    # and the typing line needs `from_mri`, there since 0.7.8.
-    NEED=0.7.8
+    # the typing line needs `from_mri`, there since 0.7.8, and the Channels
+    # tab needs `teams channels` with no team, there since 0.7.10.
+    NEED=0.7.10
     HAVE="$("$CLI" --version 2>/dev/null | awk '{print $2}')"
     if [ "$(printf '%s\n%s\n' "$NEED" "$HAVE" | sort -V | head -1)" != "$NEED" ]; then
         echo "error: $CLI is $HAVE — the window needs $NEED or later" >&2
