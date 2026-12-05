@@ -376,9 +376,11 @@ private struct MessageColumn: View {
             theme: theme,
             receipted: message.id == receipted,
             downloads: model.downloads,
+            emails: model.emails,
             names: names,
             latch: latch,
             reveal: { file in Task { await model.reveal(file) } },
+            openEmail: { file in Task { await model.openEmail(file) } },
             react: { key in Task { await model.react(to: message.id, key: key) } },
             reply: { model.reply(to: message.id) },
             remove: { Task { await model.remove(message.id) } }
@@ -586,7 +588,9 @@ private struct MessageView: View, Equatable {
             && lhs.theme == rhs.theme
             && lhs.names == rhs.names
             && lhs.receipted == rhs.receipted
-            && lhs.message.files.allSatisfy { lhs.downloads[$0.id] == rhs.downloads[$0.id] }
+            && lhs.message.files.allSatisfy {
+                lhs.downloads[$0.id] == rhs.downloads[$0.id] && lhs.emails[$0.id] == rhs.emails[$0.id]
+            }
     }
 
     let message: Message
@@ -595,12 +599,14 @@ private struct MessageView: View, Equatable {
     /// Whether this is the newest message of yours the other person has read.
     let receipted: Bool
     let downloads: [Attachment.ID: Conversation.Download]
+    let emails: [Attachment.ID: Email]
     /// Names for the MRIs on the reactions, so a chip can say who.
     let names: [String: String]
     /// Shared by every row of the list: it decides which of them keep their
     /// text selectable. Left out of `==` because it is the same object for all.
     let latch: SelectionLatch
     let reveal: (Attachment) -> Void
+    let openEmail: (Attachment) -> Void
     let react: (String) -> Void
     let reply: () -> Void
     let remove: () -> Void
@@ -629,12 +635,21 @@ private struct MessageView: View, Equatable {
                         BlockView(block: block, theme: theme, album: album)
                     }
                     ForEach(message.files) { file in
-                        AttachmentView(
-                            file: file,
-                            download: downloads[file.id],
-                            theme: theme,
-                            reveal: { reveal(file) }
-                        )
+                        if let email = emails[file.id] {
+                            EmailCard(
+                                email: email,
+                                download: downloads[file.id],
+                                theme: theme,
+                                open: { openEmail(file) }
+                            )
+                        } else {
+                            AttachmentView(
+                                file: file,
+                                download: downloads[file.id],
+                                theme: theme,
+                                reveal: { reveal(file) }
+                            )
+                        }
                     }
                     if !message.reactions.isEmpty {
                         ReactionsRow(
@@ -1146,6 +1161,111 @@ extension Inline {
     }
 }
 
+/// An .eml shared to the chat, drawn as the email it holds, the way Teams
+/// does. A click unfolds the whole text; Mail is a button of its own.
+private struct EmailCard: View {
+    let email: Email
+    let download: Conversation.Download?
+    let theme: Theme
+    let open: () -> Void
+
+    @State private var hovered = false
+    @State private var unfolded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "envelope")
+                    .font(.system(size: 14))
+                    .foregroundStyle(theme.accent)
+                    .frame(width: 16)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(email.subject.isEmpty ? "No subject" : email.subject)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.text)
+                    Text(byline)
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.dim)
+                        .lineLimit(1)
+                    text.padding(.top, 2)
+                    footer.padding(.top, 4)
+                }
+                // Laid out at its full height: proposed less, the words ran
+                // out below the card's background.
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(maxWidth: unfolded ? Row.column : 480, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(theme.accent.opacity(hovered && !unfolded ? 0.12 : 0.06))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(theme.accent.opacity(0.22), lineWidth: 1)
+                    }
+            }
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
+            // Folded only: unfolded, a click is how a selection starts.
+            .onTapGesture { if !unfolded, more { unfolded = true } }
+
+            if case .failed(let why) = download {
+                Text(why)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(hex: 0xE05561))
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    @ViewBuilder
+    private var text: some View {
+        if unfolded, !email.body.isEmpty {
+            Text(email.body)
+                .font(.system(size: 12.5))
+                .foregroundStyle(theme.text)
+                .textSelection(.enabled)
+        } else if !email.preview.isEmpty {
+            Text(email.preview)
+                .font(.system(size: 12))
+                .foregroundStyle(theme.dim)
+                .lineLimit(3)
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 14) {
+            if more {
+                link(unfolded ? "Show less" : "Show the whole email") { unfolded.toggle() }
+            }
+            link("Open in Mail", act: open)
+            if download == .working {
+                ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 12)
+            }
+        }
+    }
+
+    private func link(_ title: String, act: @escaping () -> Void) -> some View {
+        Button(title, action: act)
+            .buttonStyle(.plain)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(theme.accent)
+    }
+
+    /// Whether unfolding shows anything. Without it, a click would widen the
+    /// card and leave no way to fold it back.
+    private var more: Bool { email.body.count > email.preview.count }
+
+    private var byline: String {
+        let date = email.date.map { $0.formatted(date: .abbreviated, time: .shortened) }
+        return [email.from.isEmpty ? nil : email.from, date].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 /// A document shared in a message. Clicking fetches it and shows it in Finder.
 private struct AttachmentView: View {
     let file: Attachment
@@ -1215,6 +1335,7 @@ private struct AttachmentView: View {
         case "pptx", "ppt": return "rectangle.on.rectangle"
         case "docx", "doc": return "doc.text"
         case "mp4", "mov", "avi": return "film"
+        case "eml", "msg": return "envelope"
         default: return "paperclip"
         }
     }

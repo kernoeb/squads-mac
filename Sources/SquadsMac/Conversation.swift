@@ -100,6 +100,12 @@ struct Attachment: Identifiable, Equatable, Hashable, Sendable {
     /// What `chats download-file` is handed. A URL when Teams sent one, which
     /// spares the CLI a scan of the whole conversation.
     var source: String
+
+    /// The name too: the file is saved and opened under it, and the sender
+    /// chooses both fields. "run.command" typed as eml would open in Terminal.
+    var isEmail: Bool {
+        kind.lowercased() == "eml" && (name as NSString).pathExtension.lowercased() == "eml"
+    }
 }
 
 /// A message you have just typed, on screen before Teams has confirmed it.
@@ -215,6 +221,10 @@ final class Conversation: ObservableObject {
 
     /// The ones belonging to the chat on screen.
     var pending: [Pending] { outbox.filter { $0.chat == chat } }
+
+    /// The .eml files shared here, read far enough to draw as an email.
+    @Published private(set) var emails: [Attachment.ID: Email] = [:]
+    private var peeking: Set<Attachment.ID> = []
 
     /// Attachments being fetched, and the ones that could not be.
     @Published private(set) var downloads: [Attachment.ID: Download] = [:]
@@ -378,6 +388,7 @@ final class Conversation: ObservableObject {
         // it anyway rebuilds every row for no change.
         guard ordered != messages else { return }
         messages = ordered
+        peek(ordered)
         Timing.mark("shown \(ordered.count)")
     }
 
@@ -757,18 +768,76 @@ final class Conversation: ObservableObject {
     func reveal(_ file: Attachment) async {
         guard let chat, downloads[file.id] != .working else { return }
         downloads[file.id] = .working
-        // Both halves come out of the message, and a path is joined here, so
-        // neither may carry a separator or a `..` out of the temp directory.
-        let folder = Self.downloadFolder.appending(path: Self.safe(file.id))
-        let target = folder.appending(path: Self.safe(file.name))
+        let target: URL
         do {
-            try await Self.fetch(file, of: chat, into: folder, as: target)
+            target = try await fetched(file, of: chat)
         } catch {
             downloads[file.id] = .failed(error.localizedDescription)
             return
         }
         downloads[file.id] = nil
         NSWorkspace.shared.activateFileViewerSelecting([target])
+    }
+
+    /// Downloads each .eml on screen once and reads its headers, so the row
+    /// can show the email rather than a file name. A failure leaves the chip.
+    private func peek(_ shown: [Message]) {
+        guard let chat else { return }
+        for file in shown.flatMap(\.files) where file.isEmail
+            && emails[file.id] == nil && !peeking.contains(file.id) {
+            peeking.insert(file.id)
+            Task {
+                guard let target = try? await fetched(file, of: chat),
+                      let email = await Self.readEmail(at: target)
+                else { return }
+                emails[file.id] = email
+            }
+        }
+    }
+
+    private nonisolated static func readEmail(at target: URL) async -> Email? {
+        (try? Data(contentsOf: target)).flatMap(EML.parse)
+    }
+
+    /// Opens a shared email in Mail, where it reads as it was sent.
+    func openEmail(_ file: Attachment) async {
+        guard let chat, downloads[file.id] != .working else { return }
+        downloads[file.id] = .working
+        let target: URL
+        do {
+            target = try await fetched(file, of: chat)
+        } catch {
+            downloads[file.id] = .failed(error.localizedDescription)
+            return
+        }
+        downloads[file.id] = nil
+        NSWorkspace.shared.open(target)
+    }
+
+    /// Fetches in flight, so a click during the automatic .eml fetch waits for
+    /// it: a second fetch would take the half-written file as complete.
+    private var fetching: [Attachment.ID: Task<Void, Error>] = [:]
+
+    private func fetched(_ file: Attachment, of chat: Chat.ID) async throws -> URL {
+        let target = Self.target(of: file)
+        let task: Task<Void, Error>
+        if let running = fetching[file.id] {
+            task = running
+        } else {
+            task = Task {
+                try await Self.fetch(file, of: chat, into: target.deletingLastPathComponent(), as: target)
+            }
+            fetching[file.id] = task
+        }
+        defer { if fetching[file.id] == task { fetching[file.id] = nil } }
+        try await task.value
+        return target
+    }
+
+    /// Both halves come out of the message, and a path is joined here, so
+    /// neither may carry a separator or a `..` out of the temp directory.
+    private nonisolated static func target(of file: Attachment) -> URL {
+        downloadFolder.appending(path: safe(file.id)).appending(path: safe(file.name))
     }
 
     /// The attachment's bytes, off the main actor. The same one opened twice is

@@ -1,0 +1,35 @@
+Received: from mail.example.com
+From: =?iso-8859-1?Q?=C9lise_Varden?= <elise.varden@example.com>
+To: Bruno Test <bruno.test@example.com>
+Subject: =?iso-8859-1?Q?Point_sur_la_fonctionnalit=E9?=
+ =?utf-8?B?IGTDqWNlbWJyZQ==?=
+Date: Tue, 4 Mar 2031 13:43:27 +0000
+MIME-Version: 1.0
+Content-Type: multipart/related;
+	boundary="outer"
+
+--outer
+Content-Type: multipart/alternative; boundary="inner"
+
+--inner
+Content-Type: text/plain; charset="iso-8859-1"
+Content-Transfer-Encoding: quoted-printable
+
+Bonjour =C0 tous,
+
+Une ligne tr=E8s longue qui est coup=
+=E9e en deux.
+
+De : Bruno Test
+Ancien message.
+--inner
+Content-Type: text/html; charset="iso-8859-1"
+
+<p>ignored</p>
+--inner--
+--outer
+Content-Type: image/png; name="image001.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgo=
+--outer--
