@@ -547,6 +547,7 @@ private struct MessageColumn: View {
             heads: line.heads,
             indents: line.indents,
             readOnly: model.threaded,
+            chat: model.chat ?? "",
             theme: theme,
             receipted: message.id == receipted,
             downloads: model.downloads,
@@ -761,6 +762,7 @@ private struct MessageView: View, Equatable {
             && lhs.heads == rhs.heads
             && lhs.indents == rhs.indents
             && lhs.readOnly == rhs.readOnly
+            && lhs.chat == rhs.chat
             && lhs.theme == rhs.theme
             && lhs.names == rhs.names
             && lhs.receipted == rhs.receipted
@@ -775,6 +777,8 @@ private struct MessageView: View, Equatable {
     let indents: Bool
     /// A channel: nothing to reply with, react with or delete.
     let readOnly: Bool
+    /// Where an image shared as a file is fetched from.
+    let chat: Chat.ID
     let theme: Theme
     /// Whether this is the newest message of yours the other person has read.
     let receipted: Bool
@@ -806,6 +810,7 @@ private struct MessageView: View, Equatable {
         // Worked out once for the row. A computed property would be walked
         // again for every block, because the loop reads it once per block.
         let album = HTMLBlock.pictures(in: message.blocks)
+            + message.files.compactMap { Picture(file: $0, in: chat) }
         HStack(alignment: heads ? .top : .firstTextBaseline, spacing: Row.gap) {
             gutter
             VStack(alignment: .leading, spacing: 3) {
@@ -821,6 +826,15 @@ private struct MessageView: View, Equatable {
                                 download: downloads[file.id],
                                 theme: theme,
                                 open: { openEmail(file) }
+                            )
+                        } else if let picture = Picture(file: file, in: chat) {
+                            FilePicture(
+                                picture: picture,
+                                file: file,
+                                download: downloads[file.id],
+                                theme: theme,
+                                album: album,
+                                reveal: { reveal(file) }
                             )
                         } else {
                             AttachmentView(
@@ -1518,6 +1532,41 @@ private struct AttachmentView: View {
         case "mp4", "mov", "avi": return "film"
         case "eml", "msg": return "envelope"
         default: return "paperclip"
+        }
+    }
+}
+
+/// An image shared as a file, drawn like one pasted in. The chip comes back
+/// when the bytes cannot be fetched, so the file can still be saved.
+private struct FilePicture: View {
+    let picture: Picture
+    let file: Attachment
+    let download: Conversation.Download?
+    let theme: Theme
+    let album: [Picture]
+    let reveal: () -> Void
+
+    @ObservedObject private var slot: Pictures.Slot
+
+    init(
+        picture: Picture, file: Attachment, download: Conversation.Download?,
+        theme: Theme, album: [Picture], reveal: @escaping () -> Void
+    ) {
+        self.picture = picture
+        self.file = file
+        self.download = download
+        self.theme = theme
+        self.album = album
+        self.reveal = reveal
+        _slot = ObservedObject(wrappedValue: Pictures.shared.slot(of: picture))
+    }
+
+    var body: some View {
+        if case .failed = slot.state {
+            AttachmentView(file: file, download: download, theme: theme, reveal: reveal)
+        } else {
+            PictureView(picture: picture, theme: theme, album: album)
+                .contextMenu { Button("Download and show in Finder", action: reveal) }
         }
     }
 }

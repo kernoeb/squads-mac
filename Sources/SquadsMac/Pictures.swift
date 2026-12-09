@@ -69,7 +69,10 @@ final class Pictures {
 
     private func fetch(_ picture: Picture) async {
         let file = folder.appending(path: picture.key)
-        let data = try? await Self.bytes(of: picture.url.absoluteString, at: file)
+        let source = picture.url.absoluteString
+        let command = picture.chat.map { ["chats", "download-file", $0, source] }
+            ?? ["chats", "download-image", source]
+        let data = try? await Self.bytes(with: command, at: file)
         slot(of: picture).state = data.flatMap(NSImage.init(data:)).map(State.ready) ?? .failed
         landed += 1
         backlog.finished()
@@ -87,7 +90,7 @@ final class Pictures {
 
     /// The cached bytes, fetched first if they are not there yet. Off the main
     /// actor: this runs a process and reads a file.
-    private nonisolated static func bytes(of source: String, at file: URL) async throws -> Data {
+    private nonisolated static func bytes(with command: [String], at file: URL) async throws -> Data {
         let manager = FileManager.default
         let cached = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         if cached == 0 {
@@ -95,7 +98,7 @@ final class Pictures {
                 at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            _ = try await CLI.run(["chats", "download-image", source, "--output", file.path])
+            _ = try await CLI.run(command + ["--output", file.path])
         }
         return try Data(contentsOf: file)
     }

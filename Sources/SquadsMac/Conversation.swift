@@ -145,6 +145,11 @@ struct Attachment: Identifiable, Equatable, Hashable, Sendable {
     var isEmail: Bool {
         kind.lowercased() == "eml" && (name as NSString).pathExtension.lowercased() == "eml"
     }
+
+    /// Drawn in the message rather than as a chip, the way Teams previews it.
+    var isImage: Bool {
+        ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff"].contains(kind.lowercased())
+    }
 }
 
 /// A message you have just typed, on screen before Teams has confirmed it.

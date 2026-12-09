@@ -85,6 +85,9 @@ struct Picture: Hashable {
     /// before the bytes arrive.
     let width: Double?
     let height: Double?
+    /// Set on an image shared as a file. Its bytes sit on SharePoint, which
+    /// only `chats download-file` reaches, and that command needs the chat.
+    private(set) var chat: String?
 
     /// Teams serves inline images from its own hosts, and the fetch carries the
     /// account's token. A message can name any host it likes, so only these.
@@ -101,6 +104,17 @@ struct Picture: Hashable {
         self.alt = alt
         self.width = width
         self.height = height
+    }
+
+    /// Nil for a file that is not an image, or that names no URL to fetch.
+    init?(file: Attachment, in chat: String) {
+        guard file.isImage, !chat.isEmpty, let url = URL(string: file.source), url.scheme == "https"
+        else { return nil }
+        self.url = url
+        alt = file.name
+        width = nil
+        height = nil
+        self.chat = chat
     }
 
     /// The view Teams serves an image at its own size. The one a message names
@@ -121,7 +135,7 @@ struct Picture: Hashable {
     /// for, which is everything that decides them.
     var key: String {
         let tail = url.pathComponents.filter { $0 != "/" }.suffix(3).joined(separator: "-")
-        return String(tail.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
+        return (chat == nil ? "" : "file-") + String(tail.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
     }
 }
 
