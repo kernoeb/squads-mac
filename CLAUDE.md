@@ -15,8 +15,10 @@ swift test --filter <name>       # one test or one suite, by name
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events`,
 `--include-self` and `--report-activity` flags the app depends on, or one
-older than squads-cli 0.7.10, where `teams channels` with no team lists every
-channel the Channels tab shows. 0.7.8 is where the `typing` event gained
+older than squads-cli 0.7.11, which reconnects a push socket that died while
+the Mac slept instead of waiting minutes for the kernel to drop it. 0.7.10 is
+where `teams channels` with no team lists every channel the Channels tab
+shows. 0.7.8 is where the `typing` event gained
 `from_mri`, so your own typing on another device is left out. 0.7.1 is where `chats reply`
 stopped answering 404 for every chat. 0.7.0 is where
 `chats receipts` reports how far someone else has read and the `read` event
