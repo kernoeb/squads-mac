@@ -195,6 +195,13 @@ final class Chats: ObservableObject {
         if chat.id == open, post.fromMRI != me { markRead(chat.id) }
     }
 
+    /// Puts a chat you have just written in at the top. The stream echoes your
+    /// own message too, but only if the socket is up when it is sent.
+    func lift(_ id: Chat.ID) {
+        guard let at = all.firstIndex(where: { $0.id == id }), at > 0 else { return }
+        all.insert(all.remove(at: at), at: 0)
+    }
+
     /// Call when a chat is put on screen, and when one arrives in the chat
     /// already there. Clears the badge here and tells Teams in the background.
     func markRead(_ id: Chat.ID) {

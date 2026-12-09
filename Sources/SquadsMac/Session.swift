@@ -166,6 +166,7 @@ final class Session: ObservableObject {
     }
 
     private func listen() {
+        conversation.onSend = { [weak self] id in self?.chats.lift(id) }
         Notifier.shared.onOpen = { [weak self] id in
             Task { await self?.select(id) }
         }

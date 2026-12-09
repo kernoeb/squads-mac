@@ -315,6 +315,8 @@ final class Conversation: ObservableObject {
     var people: [Chat.Person] = []
 
     var me: String?
+    /// Told which chat a message was just written in, so the list can move it.
+    var onSend: ((Chat.ID) -> Void)?
     /// Shown as the author of a message that has not come back yet.
     var myName = ""
 
@@ -986,6 +988,7 @@ final class Conversation: ObservableObject {
         let entry = Pending(chat: chat, text: text, at: Date(), replyTo: replying?.id)
         replying = nil
         outbox.append(entry)
+        onSend?(chat)
         await deliver(entry.id)
     }
 

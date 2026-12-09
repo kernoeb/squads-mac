@@ -103,6 +103,28 @@ struct ChatsTests {
     }
 }
 
+@Suite("Moving a chat up")
+@MainActor
+struct ChatsLiftTests {
+    private func row(_ id: String) -> Chat {
+        Chat(id: id, title: id, members: 2, kind: "chat", unread: false, people: [])
+    }
+
+    @Test("sending a message puts its chat at the top without waiting for the echo")
+    func sendLifts() {
+        let chats = Chats(showing: [row("a"), row("b"), row("c")])
+        chats.lift("c")
+        #expect(chats.all.map(\.id) == ["c", "a", "b"])
+    }
+
+    @Test("a chat that is not in the list changes nothing")
+    func unknownStays() {
+        let chats = Chats(showing: [row("a"), row("b")])
+        chats.lift("z")
+        #expect(chats.all.map(\.id) == ["a", "b"])
+    }
+}
+
 /// The push stream's side of unread: what your own read marker moving does.
 @Suite("Unread from the push stream")
 @MainActor
