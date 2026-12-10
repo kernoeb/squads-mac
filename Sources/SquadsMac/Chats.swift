@@ -181,7 +181,12 @@ final class Chats: ObservableObject {
             return
         }
         guard case .message(let post) = event else { return }
-        guard let at = all.firstIndex(where: { $0.id == post.chat }) else { return }
+        // The fetch returns the 50 most recent chats, so one quiet since then
+        // is not here. Teams now ranks it first, so fetching again brings it in.
+        guard let at = all.firstIndex(where: { $0.id == post.chat }) else {
+            fetchAgain()
+            return
+        }
 
         var chat = all.remove(at: at)
         if chat.id != open, post.fromMRI != me {
@@ -193,6 +198,23 @@ final class Chats: ObservableObject {
         // is one you have seen, so Teams is told rather than left to call it
         // unread on the next refresh.
         if chat.id == open, post.fromMRI != me { markRead(chat.id) }
+    }
+
+    /// What a message for a chat missing from the list runs. Swappable so a
+    /// test can count it without starting a CLI.
+    lazy var refetch: () async -> Void = { [weak self] in await self?.load() }
+    private var refetching = false
+
+    /// One fetch for a burst: the first is enough, since the messages that
+    /// started it are already on the service when it goes out.
+    private func fetchAgain() {
+        guard !refetching else { return }
+        refetching = true
+        Task { [weak self] in
+            guard let self else { return }
+            await refetch()
+            refetching = false
+        }
     }
 
     /// Puts a chat you have just written in at the top. The stream echoes your

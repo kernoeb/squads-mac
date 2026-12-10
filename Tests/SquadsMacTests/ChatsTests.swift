@@ -170,6 +170,29 @@ struct ChatsApplyTests {
         #expect(chats.all.first?.unread == false)
     }
 
+    /// The bug this fixes: a group quiet since July never came up when someone
+    /// wrote in it, because the fetch only returns the 50 most recent chats.
+    @Test("a message in a chat the list does not hold fetches the list once")
+    func unknownChatFetches() async {
+        let chats = list(unread: false)
+        var fetches = 0
+        chats.refetch = {
+            fetches += 1
+            await Task.yield()
+        }
+        let post = StreamEvent.Post(
+            chat: "z", id: "1893509360719", from: "Them", fromMRI: them,
+            at: Date(timeIntervalSince1970: 1_893_509_360), text: "hi", html: ""
+        )
+
+        chats.apply(.message(post))
+        chats.apply(.message(post))
+        for _ in 0..<5 { await Task.yield() }
+
+        #expect(fetches == 1)
+        #expect(chats.all.map(\.id) == ["a"])
+    }
+
     /// A group chat would lose its badge the moment anyone else looked at it.
     @Test("a colleague moving their own marker leaves the badge alone")
     func theirReadKeepsIt() {
