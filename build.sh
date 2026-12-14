@@ -40,8 +40,9 @@ if [ -x "$CLI" ]; then
     # `chats receipts` and `read_upto`, `chats reply` answered 404 before 0.7.1,
     # the typing line needs `from_mri`, there since 0.7.8, and the Channels
     # tab needs `teams channels` with no team, there since 0.7.10. 0.7.11
-    # reconnects a socket that died while the Mac slept.
-    NEED=0.7.11
+    # reconnects a socket that died while the Mac slept, and 0.7.13 splits
+    # the inbox into Focused and Other with `mail list --focus`.
+    NEED=0.7.13
     HAVE="$("$CLI" --version 2>/dev/null | awk '{print $2}')"
     if [ "$(printf '%s\n%s\n' "$NEED" "$HAVE" | sort -V | head -1)" != "$NEED" ]; then
         echo "error: $CLI is $HAVE — the window needs $NEED or later" >&2

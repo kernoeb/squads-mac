@@ -219,22 +219,34 @@ private struct MeetingRow: View {
     }
 }
 
-/// The calendar's entry above the chat list.
-struct CalendarRow: View {
+/// The calendar's or the mail's entry above the chat list.
+struct PaneRow: View {
+    let symbol: String
+    let title: String
     let selected: Bool
     let theme: Theme
+    var badge: String?
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: "calendar")
+            Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(theme.accent)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(theme.accent.opacity(0.16)))
-            Text("Calendar")
-                .font(.system(size: 13))
+            Text(title)
+                .font(.system(size: 13, weight: badge == nil ? .regular : .semibold))
                 .foregroundStyle(theme.text)
             Spacer(minLength: 4)
+            if let badge {
+                Text(badge)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 18, minHeight: 18)
+                    .background(Capsule().fill(theme.accent))
+            }
         }
         .padding(.horizontal, Row.side)
         .padding(.vertical, 7)

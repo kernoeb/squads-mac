@@ -43,6 +43,9 @@ struct ContentView: View {
         .task {
             await session.begin()
             if let chat = ResizeDrill.chat { await session.select(chat) }
+            if let subject = ProcessInfo.processInfo.environment["SQUADS_MAC_MAIL"] {
+                await session.mailDrill(subject)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .reloadChats)) { _ in
             Task { await session.resync() }
@@ -112,21 +115,33 @@ struct ContentView: View {
 
     private var sidebar: some View {
         VStack(spacing: 0) {
-            // Above the switch: it belongs to neither list.
-            CalendarRow(selected: session.pane == .calendar, theme: theme)
+            TeamsRow(chats: session.chats, selected: session.pane == .chat, theme: theme)
+                .contentShape(Rectangle())
+                .onTapGesture { Task { await session.showTeams() } }
+                .padding(.top, 10)
+            PaneRow(symbol: "calendar", title: "Calendar", selected: session.pane == .calendar, theme: theme)
                 .contentShape(Rectangle())
                 .onTapGesture { Task { await session.showCalendar() } }
-                .padding(.top, 10)
-            SidebarTabs(tab: session.tab, theme: theme) { tab in
-                Task { await session.showTab(tab) }
-            }
-            switch session.tab {
-            case .chats:
+            MailRow(mailbox: session.mailbox, selected: session.pane == .mail, theme: theme)
+                .contentShape(Rectangle())
+                .onTapGesture { session.showMail() }
+            Divider().overlay(theme.rule).padding(.top, 8)
+            // The calendar has no list of its own, so the Teams one stays under it.
+            switch session.pane == .mail ? nil : session.tab {
+            case nil:
+                MailList(mailbox: session.mailbox, theme: theme)
+            case .chats?:
+                SidebarTabs(tab: session.tab, theme: theme) { tab in
+                    Task { await session.showTab(tab) }
+                }
                 Sidebar(chats: session.chats, theme: theme) { id in
                     Timing.click()
                     Task { await session.select(id) }
                 }
-            case .channels:
+            case .channels?:
+                SidebarTabs(tab: session.tab, theme: theme) { tab in
+                    Task { await session.showTab(tab) }
+                }
                 ChannelSidebar(channels: session.channels, theme: theme) { id in
                     Task { await session.showChannel(id) }
                 }
@@ -141,7 +156,36 @@ struct ContentView: View {
         switch session.pane {
         case .chat: ConversationView(model: session.conversation, theme: theme)
         case .calendar: CalendarView(agenda: session.agenda, theme: theme)
+        case .mail: MailReader(mailbox: session.mailbox, theme: theme)
         }
+    }
+}
+
+/// The rows above the lists, each its own view so only its badge redraws when
+/// its source changes.
+private struct TeamsRow: View {
+    @ObservedObject var chats: Chats
+    let selected: Bool
+    let theme: Theme
+
+    var body: some View {
+        PaneRow(
+            symbol: "bubble.left.and.bubble.right", title: "Teams", selected: selected, theme: theme,
+            badge: Notifier.badge(for: chats.all)
+        )
+    }
+}
+
+private struct MailRow: View {
+    @ObservedObject var mailbox: Mailbox
+    let selected: Bool
+    let theme: Theme
+
+    var body: some View {
+        PaneRow(
+            symbol: "envelope", title: "Mail", selected: selected, theme: theme,
+            badge: Mailbox.badge(mailbox.unread)
+        )
     }
 }
 
@@ -1639,7 +1683,7 @@ private struct PendingView: View {
 
 /// A chat row before the list has arrived, so the window has its shape from the
 /// first frame.
-private struct Placeholder: View {
+struct Placeholder: View {
     let theme: Theme
 
     var body: some View {

@@ -3,11 +3,12 @@
 Where SquadsMac stands against `squads-cli`, which does the work, and against
 `squads-app`, the Android client that got there first.
 
-The app calls twenty CLI commands today: `chats list`, `chats messages`,
+The app calls twenty-three CLI commands today: `chats list`, `chats messages`,
 `chats send`, `chats reply`, `chats read`, `chats receipts`, `chats react`,
 `chats reactions`, `chats delete`, `chats download-file`, `chats download-image`,
 `emoji list`, `emoji image`, `users me`, `users photo`, `users presence --set`,
-`auth login`, `calendar list`, `teams channels`, and the long-lived `watch`.
+`auth login`, `calendar list`, `teams channels`, `mail folders`, `mail list`,
+`mail mark`, and the long-lived `watch`.
 
 ## Possible today
 
@@ -20,8 +21,8 @@ The CLI already does these. Only the window is missing.
 | Start a chat | `chats create`, `chats send --to` | You can only talk in chats that already exist |
 | Search | `search`, `chats list --search` | squads-app has a search screen |
 | Mentions | `chats mentions`, `feed --mentions-only` | A mention raises a banner as it lands. There is nowhere to see the ones you missed |
-| Mail | `mail` | squads-app has it. Whether this app should is a decision, not a gap |
-| Calendar actions | `calendar rsvp`, `calendar join`, `calendar show` | The calendar is read-only: no answering, joining or details |
+| Mail actions | `mail reply`, `mail forward`, `mail move`, `mail delete`, `mail download`, `mail search` | Mail is read only, as in squads-app. Replying goes through Outlook on the web |
+| Calendar actions | `calendar rsvp`, `calendar join`, `calendar show` | The calendar is read-only: no answering, joining or details. A badge for unanswered invitations waits on this: without a way to answer, it was noise |
 
 ## Needs the CLI first
 
@@ -32,6 +33,12 @@ The CLI already does these. Only the window is missing.
   works: the stream carries `message_update` and `Conversation.update` marks the
   message edited. Only sending one is missing, and the up-arrow that opens your
   last message for editing cannot land before it.
+
+- **Some images inside an email.** A mail body points at its inline images by
+  `cid:`, and `mail attachments` gives their bytes but not the `contentId`
+  that would match them. The window matches by file name, or takes the only
+  image when there is one; two unnamed images are left blank rather than
+  guessed. Adding `content_id` to the CLI's `MailAttachment` would settle it.
 
 ## The largest hole
 

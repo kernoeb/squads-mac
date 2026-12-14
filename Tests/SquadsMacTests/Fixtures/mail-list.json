@@ -1,0 +1,33 @@
+[
+  {
+    "id": "AAMkAGZha2UtbWFpbC0wMDAxAAA=",
+    "subject": "Widget order 42 has shipped",
+    "bodyPreview": "Your widgets are on their way.",
+    "body": {"contentType": "html", "content": "<html><head><link rel=\"stylesheet\" href=\"https://cdn.example.com/a.css\"></head><body class=\"x\"><p>Your widgets are on their way.</p><img src=\"https://track.example.com/open.gif\"></body></html>"},
+    "from": {"emailAddress": {"name": "Widget Shop", "address": "orders@example.com"}},
+    "toRecipients": [{"emailAddress": {"name": "Test User", "address": "test.user@example.org"}}],
+    "ccRecipients": [{"emailAddress": {"name": "", "address": "team@example.org"}}],
+    "receivedDateTime": "2026-12-14T09:30:00Z",
+    "sentDateTime": "2026-12-14T09:29:58Z",
+    "isRead": false,
+    "isDraft": false,
+    "hasAttachments": true,
+    "importance": "high",
+    "webLink": "https://outlook.office365.com/owa/?ItemID=AAMkAGZha2UtbWFpbC0wMDAx&exvsurl=1"
+  },
+  {
+    "id": "AAMkAGZha2UtbWFpbC0wMDAyAAA=",
+    "subject": "",
+    "bodyPreview": "Plain <text> & more",
+    "body": {"contentType": "text", "content": "Plain <text> & more"},
+    "from": {"emailAddress": {"name": "Gadget Bot", "address": "bot@example.net"}},
+    "toRecipients": [],
+    "ccRecipients": [],
+    "receivedDateTime": "2026-12-10T16:00:00Z",
+    "sentDateTime": "2026-12-10T16:00:00Z",
+    "isRead": true,
+    "isDraft": false,
+    "hasAttachments": false,
+    "importance": "normal"
+  }
+]

@@ -15,7 +15,8 @@ swift test --filter <name>       # one test or one suite, by name
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events`,
 `--include-self` and `--report-activity` flags the app depends on, or one
-older than squads-cli 0.7.11, which reconnects a push socket that died while
+older than squads-cli 0.7.13, where `mail list --focus` splits the inbox into
+Focused and Other. 0.7.11 reconnects a push socket that died while
 the Mac slept instead of waiting minutes for the kernel to drop it. 0.7.10 is
 where `teams channels` with no team lists every channel the Channels tab
 shows. 0.7.8 is where the `typing` event gained
@@ -32,10 +33,13 @@ SQUADS_CLI_BIN=/path/to/squads-cli/target/release/squads-cli ./build.sh
 
 Env vars the app reads: `SQUADS_CLI_BIN` (which CLI to use),
 `SQUADS_MAC_TIMING` (stopwatch, body counts and a display-link frame meter, all
-written to stderr) and `SQUADS_MAC_RESIZE_DRILL` (a chat id: the window opens
+written to stderr), `SQUADS_MAC_RESIZE_DRILL` (a chat id: the window opens
 it, then resizes itself through a faked live resize and logs where the list
-stands on every frame). The drill never touches the pointer, so capture it with
-`screencapture -l <window id>` rather than by dragging the corner.
+stands on every frame), and `SQUADS_MAC_MAIL` (`1`: the window opens the mail
+and the newest message already read; any other value: the first read one whose
+subject contains it). The drills never touch the
+pointer, so capture them with `screencapture -l <window id>` rather than by
+dragging the corner.
 
 ## What this is
 
@@ -191,6 +195,14 @@ card that slides in arrives as words with no card under them — so cards fade.
 `squads-mac-avatars/`. Never run the app against a fake CLI with the real `HOME`:
 a failed photo fetch is written down as a permanent "this person has no photo",
 and fake chats paint on the next launch.
+
+**Mail is polled, and its HTML is the sender's.** The watch socket carries
+Teams only, so `Mailbox` reads `mail list` again every minute while the mail
+is on screen; the list carries whole bodies, so opening a message runs no
+command. The body is shown in a `WKWebView` with no script, a non-persistent
+store and a content rule blocking every http(s) load until "Show images": a
+remote image is how a sender learns you opened the mail. Only the page's own
+`about:blank` load is allowed; a clicked link opens in the browser.
 
 ## Conventions
 

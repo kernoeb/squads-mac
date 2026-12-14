@@ -18,10 +18,13 @@ final class Session: ObservableObject {
     @Published private(set) var state: State = .ready
     @Published private(set) var name = ""
 
-    /// What the right-hand side shows: the chat picked in the list, or the
-    /// calendar.
-    enum Pane: Equatable { case chat, calendar }
-    @Published private(set) var pane: Pane = .chat
+    /// What the right-hand side shows: the chat picked in the list, the
+    /// calendar, or an email.
+    enum Pane: Equatable { case chat, calendar, mail }
+    @Published private(set) var pane: Pane = .chat {
+        // Mail has no push, so it is only read again while it is on screen.
+        didSet { mailbox.onScreen = pane == .mail }
+    }
 
     /// Which list the sidebar shows.
     enum Tab: Equatable { case chats, channels }
@@ -33,6 +36,9 @@ final class Session: ObservableObject {
     let conversation = Conversation()
     let signIn = SignIn()
     let agenda = Agenda()
+    let mailbox = Mailbox()
+    /// The chat or channel the calendar or the mail covered, for the way back.
+    private var away: String?
 
     private var sink: AnyCancellable?
     /// Keeps the dock badge equal to the number of unread chats.
@@ -87,6 +93,7 @@ final class Session: ObservableObject {
         MyPresence.claim()
         MyPresence.followSleep()
         agenda.watch()
+        mailbox.watch()
 
         // Read ahead, so the Channels tab is ready before anyone opens it.
         Task {
@@ -110,6 +117,7 @@ final class Session: ObservableObject {
         signIn.refused(failure)
         stream.stop()
         agenda.stopWatching()
+        mailbox.stopWatching()
         // The rows behind the sign-in screen belong to the account that just
         // went away, and so does the count the dock is showing for them.
         Notifier.shared.disarm()
@@ -136,6 +144,8 @@ final class Session: ObservableObject {
         channels.forget()
         Presences.shared.forget()
         agenda.forget()
+        mailbox.forget()
+        away = nil
         if pane == .calendar { Task { await agenda.load() } }
         await begin()
         if state == .ready { signIn.settled() }
@@ -172,6 +182,9 @@ final class Session: ObservableObject {
         }
         Notifier.shared.onOpenCalendar = { [weak self] in
             Task { await self?.showCalendar() }
+        }
+        mailbox.onSignedOut = { [weak self] in
+            Task { await self?.resync() }
         }
 
         badge = chats.$all
@@ -254,11 +267,42 @@ final class Session: ObservableObject {
 
     /// Nothing is open in the list while the calendar shows, so a message
     /// landing in the chat behind it stays unread and can earn a banner.
+    /// Back to the chat or channel the calendar or the mail covered.
+    func showTeams() async {
+        guard pane != .chat else { return }
+        if let id = away {
+            await select(id)
+        } else {
+            pane = .chat
+        }
+    }
+
     func showCalendar() async {
+        if pane == .chat { away = channels.open ?? chats.open }
         pane = .calendar
         chats.open = nil
         channels.open = nil
         await agenda.load()
+    }
+
+    /// Like the calendar: nothing in the chat list is open behind it.
+    func showMail() {
+        if pane == .chat { away = channels.open ?? chats.open }
+        pane = .mail
+        chats.open = nil
+        channels.open = nil
+    }
+
+    /// Opens the mail and the newest message already read, so the reader can
+    /// be captured without the pointer and without marking anything read.
+    /// A value other than 1 picks the first one whose subject contains it.
+    func mailDrill(_ subject: String) async {
+        showMail()
+        for _ in 0..<60 where !mailbox.loaded { try? await Task.sleep(for: .milliseconds(250)) }
+        let wanted = mailbox.messages.first {
+            !$0.unread && (subject == "1" || $0.subject.localizedCaseInsensitiveContains(subject))
+        }
+        if let wanted { mailbox.show(wanted.id) }
     }
 
     /// Resumes once the run loop has drawn the frame carrying whatever the
@@ -287,6 +331,7 @@ final class Session: ObservableObject {
         if channels.loaded || tab == .channels { await channels.load() }
         await conversation.reload()
         if pane == .calendar { await agenda.load(force: true) }
+        if pane == .mail { await mailbox.load() }
         stream.clearLoss()
     }
 }
