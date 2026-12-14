@@ -41,7 +41,7 @@ You need a Mac with Apple silicon and macOS 14 or later.
 3. The app is not notarised by Apple, so macOS blocks a downloaded copy. Run this once:
 
    ```sh
-   xattr -dr com.apple.quarantine /Applications/SquadsMac.app
+   /usr/bin/xattr -dr com.apple.quarantine /Applications/SquadsMac.app
    ```
 
 The release embeds `squads-cli`, so there is nothing else to install. On first
