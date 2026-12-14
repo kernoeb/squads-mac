@@ -134,11 +134,13 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.macos.outputs.tag }}
     steps:
-      # Only the install text the notes end with.
+      # Only the text the notes are made of.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/release-notes.md
+          sparse-checkout: |
+            .github/release-notes.md
+            docs/releases
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -150,7 +152,13 @@ jobs:
       - name: Attach the app and the checksums to the release
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
+            # docs/releases/<tag>.md, when it exists, replaces the generated list. A first
+            # release needs one: GitHub builds that list from pull requests.
+            if [ -f "docs/releases/$TAG.md" ]; then
+              cp "docs/releases/$TAG.md" notes.md
+            else
+              gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
+            fi
             sed "s/@CLI@/$SQUADS_CLI_VERSION/g" .github/release-notes.md >> notes.md
             gh release create "$TAG" --verify-tag --title "SquadsMac ${TAG#v}" --notes-file notes.md
           fi
