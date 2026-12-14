@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""A stand-in for squads-cli that answers with invented data, for screenshots.
+
+Every name, message and address here is made up. Tools/demo.sh runs the app
+against it with a throwaway home folder, so nothing reaches the real caches.
+"""
+import json
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+
+NOW = datetime.now(timezone.utc)
+ME = "a0000000-0000-4000-8000-000000000001"
+
+
+def mri(n):
+    return f"8:orgid:a0000000-0000-4000-8000-{n:012d}"
+
+
+PEOPLE = {
+    "priya": (mri(2), "Priya Nair"),
+    "tomas": (mri(3), "Tomás Ortega"),
+    "hana": (mri(4), "Hana Kim"),
+    "leo": (mri(5), "Léo Martin"),
+    "sam": (mri(6), "Sam Okafor"),
+    "ines": (mri(7), "Inès Duarte"),
+    "me": (mri(1), "Alex Morgan"),
+}
+
+
+def person(key):
+    return {"id": PEOPLE[key][0], "name": PEOPLE[key][1]}
+
+
+def thread(n, kind="v2"):
+    return f"19:demo{n:024d}@thread.{kind}"
+
+
+CHATS = [
+    {"id": thread(1), "title": "Priya Nair", "members": 2, "unread": "No", "chat_type": "chat",
+     "people": [person("priya")]},
+    {"id": thread(2), "title": "Design crew", "members": 5, "unread": "Yes", "chat_type": "chat",
+     "people": [person("hana"), person("leo")]},
+    {"id": thread(3), "title": "Release 2.4 go/no-go", "members": 8, "unread": "No",
+     "chat_type": "meeting", "people": [person("sam"), person("ines")]},
+    {"id": thread(4), "title": "Tomás Ortega", "members": 2, "unread": "Yes", "chat_type": "chat",
+     "people": [person("tomas")]},
+    {"id": thread(5), "title": "Platform team", "members": 12, "unread": "No", "chat_type": "chat",
+     "people": [person("sam"), person("tomas")]},
+    {"id": thread(6), "title": "Hana Kim", "members": 2, "unread": "No", "chat_type": "chat",
+     "people": [person("hana")]},
+    {"id": thread(7), "title": "Inès Duarte", "members": 2, "unread": "No", "chat_type": "chat",
+     "people": [person("ines")]},
+    {"id": thread(8), "title": "Léo Martin & Sam Okafor", "members": 3, "unread": "No",
+     "chat_type": "chat", "people": [person("leo"), person("sam")]},
+]
+
+PRESENCE = {"priya": "Available", "tomas": "Busy", "hana": "Available", "leo": "Away",
+            "sam": "DoNotDisturb", "ines": "Available"}
+
+
+def message(minutes_ago, who, html, reactions=None):
+    at = NOW - timedelta(minutes=minutes_ago)
+    ms = int(at.timestamp() * 1000)
+    stamp = at.strftime("%Y-%m-%dT%H:%M:%S.") + f"{ms % 1000:03d}Z"
+    emotions = []
+    for key, users in (reactions or {}).items():
+        emotions.append({"key": key, "users": [
+            {"mri": PEOPLE[u][0], "time": ms + 60_000, "value": str(ms + 60_000)} for u in users]})
+    return {
+        "id": str(ms), "content": html, "from": PEOPLE[who][0], "imDisplayName": PEOPLE[who][1],
+        "messageType": "RichText/Html", "composeTime": stamp, "originalArrivalTime": stamp,
+        "properties": {"emotions": emotions, "deletetime": 0},
+    }
+
+
+CONVERSATION = [
+    message(95, "priya", "<p>Hey! Did the new onboarding build reach the beta group?</p>"),
+    message(93, "me", "<p>Yes, it went out at 9. 140 people so far, no crash reports yet.</p>"),
+    message(90, "priya", "<p>Nice. The step where you pick a workspace felt slow on my old laptop though</p>",
+            {"like": ["me"]}),
+    message(88, "me", "<p>I saw that too. It loads every workspace before it draws the list. "
+                      "I can make it draw the first 20 and fetch the rest behind.</p>"),
+    message(61, "priya", "<p>That would help a lot. Here are the numbers from yesterday's session:</p>"
+                         "<ul><li>first screen: 0.8 s</li><li>workspace list: 3.4 s</li>"
+                         "<li>done: 41 s on average</li></ul>"),
+    message(58, "me", "<p>3.4 s is the one to fix. I will have a branch by lunch.</p>",
+            {"heart": ["priya"]}),
+    message(12, "priya", "<p>Can we look at it together at 2? I booked "
+                         "<a href=\"https://example.com/rooms/blue\">the blue room</a>.</p>"),
+    message(9, "me", "<p>Works for me. I will bring the before and after recordings.</p>",
+            {"like": ["priya"]}),
+    message(2, "priya", "<p>Perfect, see you there 🙌</p>"),
+]
+
+
+def week_events():
+    start = (NOW - timedelta(days=NOW.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    rows = [
+        (0, 9, 30, 30, "Stand-up", "accepted"), (0, 14, 0, 60, "Onboarding review", "accepted"),
+        (1, 9, 30, 30, "Stand-up", "accepted"), (1, 11, 0, 45, "Design critique", "tentativelyAccepted"),
+        (2, 9, 30, 30, "Stand-up", "accepted"), (2, 15, 0, 60, "Release 2.4 go/no-go", "organizer"),
+        (3, 9, 30, 30, "Stand-up", "accepted"), (3, 13, 0, 30, "1:1 with Sam", "accepted"),
+        (4, 9, 30, 30, "Stand-up", "accepted"), (4, 16, 0, 60, "Team retro", "notResponded"),
+    ]
+    events = []
+    for n, (day, hour, minute, length, subject, response) in enumerate(rows):
+        begin = start + timedelta(days=day, hours=hour, minutes=minute)
+        end = begin + timedelta(minutes=length)
+        events.append({
+            "id": f"AAMkDemoEvent{n:04d}==", "subject": subject, "bodyPreview": "",
+            "start": {"dateTime": begin.strftime("%Y-%m-%dT%H:%M:%S.0000000"), "timeZone": "UTC"},
+            "end": {"dateTime": end.strftime("%Y-%m-%dT%H:%M:%S.0000000"), "timeZone": "UTC"},
+            "isAllDay": False, "isCancelled": False, "isOnlineMeeting": True,
+            "location": {"displayName": "Microsoft Teams meeting"},
+            "organizer": {"emailAddress": {"name": "Sam Okafor", "address": "sam@lumen.example"}},
+            "attendees": [{"emailAddress": {"name": "Priya Nair", "address": "priya@lumen.example"}}],
+            "responseStatus": {"response": response},
+        })
+    return events
+
+
+def mail(n, hours_ago, name, address, subject, preview, unread=False, focus="focused"):
+    at = NOW - timedelta(hours=hours_ago)
+    html = f"<html><body><p>Hi Alex,</p><p>{preview}</p><p>Thanks,<br>{name}</p></body></html>"
+    return {
+        "id": f"AAMkDemoMail{n:04d}==", "subject": subject, "bodyPreview": preview,
+        "body": {"contentType": "html", "content": html},
+        "from": {"emailAddress": {"name": name, "address": address}},
+        "toRecipients": [{"emailAddress": {"name": "Alex Morgan", "address": "alex@lumen.example"}}],
+        "ccRecipients": [], "receivedDateTime": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "isRead": not unread, "hasAttachments": False, "importance": "normal",
+        "inferenceClassification": focus,
+    }
+
+
+MAIL = [
+    mail(1, 1, "Priya Nair", "priya@lumen.example", "Onboarding numbers, week 49",
+         "The new flow cut the median setup time from 58 s to 41 s.", unread=True),
+    mail(2, 3, "Sam Okafor", "sam@lumen.example", "Release 2.4 checklist",
+         "Two items are left before Wednesday: the migration dry run and the changelog."),
+    mail(3, 26, "Hana Kim", "hana@lumen.example", "New icons for review",
+         "I attached the last round. The settings icon is the one I am least sure about."),
+    mail(4, 50, "Lumen IT", "it@lumen.example", "Laptop refresh: pick a slot",
+         "Your laptop is due for a refresh. Pick a slot that suits you.", focus="other"),
+]
+
+
+def out(value):
+    print(json.dumps(value, ensure_ascii=False))
+
+
+def main(args):
+    if args[:2] == ["--format", "json"]:
+        args = args[2:]
+    if "--format" in args:
+        i = args.index("--format")
+        args = args[:i] + args[i + 2:]
+    if args[:1] == ["--version"]:
+        print("squads-cli 0.7.13")
+    elif args[:2] == ["users", "me"]:
+        out({"id": ME, "displayName": "Alex Morgan"})
+    elif args[:2] == ["chats", "list"]:
+        out(CHATS)
+    elif args[:2] == ["chats", "messages"]:
+        out(CONVERSATION if args[2] == thread(1) else CONVERSATION[-3:])
+    elif args[:2] == ["emoji", "list"]:
+        out([{"key": "like", "character": "👍", "name": "Like"},
+             {"key": "heart", "character": "❤️", "name": "Heart"},
+             {"key": "laugh", "character": "😆", "name": "Laugh"},
+             {"key": "surprised", "character": "😮", "name": "Surprised"}])
+    elif args[:3] == ["users", "presence", "--users"]:
+        out([{"id": PEOPLE[k][0].removeprefix("8:orgid:"), "availability": v} for k, v in PRESENCE.items()])
+    elif args[:3] == ["users", "presence", "--set"]:
+        pass
+    elif args[:2] == ["users", "photo"]:
+        sys.exit(3)
+    elif args[:2] == ["teams", "channels"]:
+        out([{"id": f"19:demochannel{n:019d}@thread.tacv2", "name": name, "team_id": "19:demoteam@thread.tacv2",
+              "team": "Lumen", "unread": "No", "favorite": True} for n, name in
+             enumerate(["General", "releases", "design", "random"])])
+    elif args[:2] == ["calendar", "list"]:
+        out(week_events())
+    elif args[:2] == ["mail", "folders"]:
+        out([{"id": "AAMkDemoInbox==", "name": "Inbox", "unread": 1, "total": 3},
+             {"id": "AAMkDemoSent==", "name": "Sent Items", "unread": 0, "total": 12}])
+    elif args[:2] == ["mail", "list"]:
+        focus = args[args.index("--focus") + 1] if "--focus" in args else None
+        out([m for m in MAIL if focus is None or m["inferenceClassification"] == focus])
+    elif args[:2] == ["chats", "read"] or args[:2] == ["mail", "mark"]:
+        pass
+    elif args[:1] == ["watch"]:
+        # The push socket: quiet, and alive until the app stops it.
+        while True:
+            time.sleep(3600)
+    else:
+        sys.exit(1)
+
+
+main(sys.argv[1:])

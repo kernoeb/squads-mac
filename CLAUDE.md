@@ -35,11 +35,13 @@ Env vars the app reads: `SQUADS_CLI_BIN` (which CLI to use),
 `SQUADS_MAC_TIMING` (stopwatch, body counts and a display-link frame meter, all
 written to stderr), `SQUADS_MAC_RESIZE_DRILL` (a chat id: the window opens
 it, then resizes itself through a faked live resize and logs where the list
-stands on every frame), and `SQUADS_MAC_MAIL` (`1`: the window opens the mail
-and the newest message already read; any other value: the first read one whose
-subject contains it). The drills never touch the
-pointer, so capture them with `screencapture -l <window id>` rather than by
-dragging the corner.
+stands on every frame), `SQUADS_MAC_CHAT` (a chat id: the window opens it)
+and `SQUADS_MAC_MAIL` (`1`: the window opens the mail and the newest message
+already read; any other value: the first read one whose subject contains it).
+The drills never touch the pointer, so capture them with
+`screencapture -l <window id>` rather than by dragging the corner.
+`Tools/demo.sh` runs the app on the invented data of `Tools/demo/squads-cli`
+and saves the README screenshots.
 
 ## What this is
 
@@ -192,8 +194,10 @@ be the right size before SwiftUI draws into it. The blur behind a card is an
 card that slides in arrives as words with no card under them — so cards fade.
 
 **Caches are real files in `~/Library/Caches`** — `squads-mac-chats.json` and
-`squads-mac-avatars/`. Never run the app against a fake CLI with the real `HOME`:
-a failed photo fetch is written down as a permanent "this person has no photo",
+`squads-mac-avatars/`. Never run the app against a fake CLI with the real home.
+Setting `HOME` is not enough: Foundation finds the caches through
+`CFFIXED_USER_HOME`, so set both, as `Tools/demo.sh` does.
+Otherwise a failed photo fetch is written down as a permanent "this person has no photo",
 and fake chats paint on the next launch.
 
 **Mail is polled, and its HTML is the sender's.** The watch socket carries

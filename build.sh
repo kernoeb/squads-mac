@@ -74,9 +74,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-# Ad-hoc signature: enough to run locally, not enough to hand to anyone else.
-if ! codesign --force --sign - "$APP"; then
-    echo "warning: ad-hoc signing failed — macOS may refuse to launch the app" >&2
+# The release workflow names the version and the certificate. A local build is
+# 0.1.0, signed ad hoc: enough to run here, not to hand to anyone else.
+plutil -replace CFBundleShortVersionString -string "${SQUADS_MAC_VERSION:-0.1.0}" "$APP/Contents/Info.plist"
+SIGN="${SQUADS_MAC_SIGN:--}"
+if [ -f "$APP/Contents/Resources/squads-cli" ]; then
+    codesign --force --sign "$SIGN" --timestamp=none "$APP/Contents/Resources/squads-cli"
+fi
+if ! codesign --force --sign "$SIGN" --timestamp=none "$APP"; then
+    echo "warning: signing failed — macOS may refuse to launch the app" >&2
 fi
 
 echo "built $PWD/$APP"

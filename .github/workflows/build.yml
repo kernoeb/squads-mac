@@ -1,0 +1,157 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A tag push and a release for the same tag can both start a run. Run them one after the other.
+concurrency:
+  group: build-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # The CLI the release embeds. build.sh refuses one older than it needs.
+  SQUADS_CLI_VERSION: v0.7.13
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      artifact: ${{ steps.version.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set version from tag
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          SHA: ${{ github.sha }}
+        run: |
+          tag=""
+          case "$EVENT_NAME" in
+            release) tag="$RELEASE_TAG" ;;
+            push) [ "$REF_TYPE" = tag ] && tag="$REF_NAME" ;;
+          esac
+          if [ -n "$tag" ]; then
+            echo "SQUADS_MAC_VERSION=${tag#v}" >> "$GITHUB_ENV"
+            echo "artifact=SquadsMac-$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "artifact=SquadsMac-${SHA:0:7}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: |
+          swift --version
+          swift test
+
+      - name: Download squads-cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$SQUADS_CLI_VERSION" --repo aymericcousaert/squads-cli \
+            --pattern squads-cli-macos-arm64 --dir "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/squads-cli-macos-arm64"
+          "$RUNNER_TEMP/squads-cli-macos-arm64" --version
+          echo "SQUADS_CLI_BIN=$RUNNER_TEMP/squads-cli-macos-arm64" >> "$GITHUB_ENV"
+
+      # No paid Apple account: a self-signed certificate keeps the app's identity, so
+      # macOS keeps what it granted across updates. Without the secrets (forks), ad hoc.
+      # See Tools/make-signing-cert.sh.
+      - name: Signing keychain
+        env:
+          P12_BASE64: ${{ secrets.SQUADS_MAC_CERT_P12_BASE64 }}
+          PASSWORD: ${{ secrets.SQUADS_MAC_CERT_PASSWORD }}
+        run: |
+          if [ -z "$P12_BASE64" ] || [ -z "$PASSWORD" ]; then
+            echo "::warning::The signing secrets are not set. This build is signed ad hoc."
+            exit 0
+          fi
+          umask 077
+          p12="$RUNNER_TEMP/signing.p12"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 16)"
+          echo "$P12_BASE64" | base64 --decode > "$p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          # LibreSSL wrote the .p12, and Homebrew's OpenSSL 3 cannot read its RC2 encryption.
+          fingerprint="$(/usr/bin/openssl pkcs12 -in "$p12" -nokeys -passin env:PASSWORD \
+            | /usr/bin/openssl x509 -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
+          rm -f "$p12"
+          echo "SQUADS_MAC_SIGN=$fingerprint" >> "$GITHUB_ENV"
+          echo "Signed with the SquadsMac certificate \`$fingerprint\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the app
+        run: |
+          ./build.sh
+          codesign --verify --deep --strict SquadsMac.app
+
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+
+      # ditto keeps the bundle's signature and attributes, which a plain zip loses.
+      - name: Package
+        run: |
+          mkdir dist
+          ditto -c -k --keepParent SquadsMac.app dist/SquadsMac-macos-arm64.zip
+          (cd dist && shasum -a 256 * > SHA256SUMS && cat SHA256SUMS)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.version.outputs.artifact }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: macos
+    if: needs.macos.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.macos.outputs.tag }}
+    steps:
+      # Only the install text the notes end with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/release-notes.md
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.macos.outputs.artifact }}
+          path: dist
+
+      # A release made by hand on GitHub keeps the notes written there.
+      - name: Attach the app and the checksums to the release
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
+            sed "s/@CLI@/$SQUADS_CLI_VERSION/g" .github/release-notes.md >> notes.md
+            gh release create "$TAG" --verify-tag --title "SquadsMac ${TAG#v}" --notes-file notes.md
+          fi
+          gh release upload "$TAG" dist/* --clobber

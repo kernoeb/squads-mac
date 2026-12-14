@@ -43,6 +43,7 @@ struct ContentView: View {
         .task {
             await session.begin()
             if let chat = ResizeDrill.chat { await session.select(chat) }
+            if let chat = ProcessInfo.processInfo.environment["SQUADS_MAC_CHAT"] { await session.select(chat) }
             if let subject = ProcessInfo.processInfo.environment["SQUADS_MAC_MAIL"] {
                 await session.mailDrill(subject)
             }
