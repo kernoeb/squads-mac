@@ -9,29 +9,30 @@ APP=SquadsMac.app/Contents/MacOS/SquadsMac
 [ -x "$APP" ] || { echo "error: run ./build.sh first" >&2; exit 1; }
 mkdir -p docs
 
-# Prints the id of the window the given process owns.
-window_of() {
-    swift -e "import CoreGraphics
-let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
-for w in all where (w[kCGWindowOwnerPID as String] as? Int) == $1 && (w[kCGWindowLayer as String] as? Int) == 0 {
-    print(w[kCGWindowNumber as String]!); break
-}"
-}
-
-# Runs the app with one drill, then saves its window as docs/<name>.png.
+# Runs the app with one drill over a gradient, then saves that part of the
+# screen as docs/<name>.png. A capture of the window alone loses the glass,
+# which blurs whatever is behind it.
 shoot() {
     name="$1"; shift
     home="$(mktemp -d)"
+    swift Tools/demo/backdrop.swift > "$home/geometry" 2> /dev/null &
+    backdrop=$!
+    while [ ! -s "$home/geometry" ]; do sleep 0.2; done
+    read -r x y cx cy cw ch < "$home/geometry"
+
     env HOME="$home" CFFIXED_USER_HOME="$home" SQUADS_CLI_BIN="$PWD/Tools/demo/squads-cli" "$@" "$APP" \
         -AppleLanguages '(en)' -AppleLocale en_GB > /dev/null 2>&1 &
     pid=$!
     sleep 4
-    osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid) \
-        to tell window 1 to set {position, size} to {{60, 60}, {1100, 720}}" > /dev/null
-    sleep 4
-    screencapture -x -o -l "$(window_of "$pid")" "docs/$name.png"
-    kill "$pid"
-    wait "$pid" 2> /dev/null || true
+    osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid)
+        set frontmost to true
+        tell window 1 to set {position, size} to {{$x, $y}, {1100, 720}}
+    end tell" > /dev/null
+    sleep 3
+    screencapture -x -R"$cx,$cy,$cw,$ch" "docs/$name.png"
+
+    kill "$pid" "$backdrop"
+    wait "$pid" "$backdrop" 2> /dev/null || true
     rm -rf "$home"
     echo "saved docs/$name.png"
 }
