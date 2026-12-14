@@ -29,8 +29,8 @@ if [ -x "$CLI" ]; then
             exit 1
         fi
     done
-    # Without this the window cannot say you are here, and the company sees you
-    # offline for as long as it is the only client you have open.
+    # Without this the window cannot say you are here, and other people see
+    # you offline for as long as it is the only client you have open.
     if ! "$CLI" users presence --help 2>&1 | grep -q -- "--set"; then
         echo "error: $CLI has no 'users presence --set' — point SQUADS_CLI_BIN at a current build" >&2
         exit 1

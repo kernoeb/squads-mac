@@ -1,15 +1,57 @@
-# SquadsMac.app
+# SquadsMac
 
-A macOS window over [`squads-cli`](https://github.com/aymericcousaert/squads-cli). It
-lists your Teams chats, opens one, sends messages, and appends new ones as they
-arrive on the CLI's push stream.
+A native macOS window for Microsoft Teams and Outlook, built on
+[`squads-cli`](https://github.com/aymericcousaert/squads-cli). The app makes no
+network calls of its own: every request is a `squads-cli` process.
+
+SquadsMac is an unofficial project. It is not made, endorsed or supported by
+Microsoft. Teams and Outlook are trademarks of Microsoft.
+
+## What it does
+
+- **Teams chats**: read, send, reply, react, download files and images. New
+  messages arrive live on the CLI's push stream, with banners and a dock badge.
+- **Teams channels**: read the channels of every team you belong to.
+- **Calendar**: one week at a time, with a banner 5 minutes before a meeting.
+- **Mail**: read Outlook mail, read only, with the inbox split into Focused and
+  Other. Remote images stay blocked until you ask for them.
+- **Presence**: shows who is available, and shows you as available while the
+  window is open.
+
+## Requirements
+
+- macOS 14 or later
+- Swift 6 (Xcode 16 or the matching command line tools)
+- [`squads-cli`](https://github.com/aymericcousaert/squads-cli) 0.7.13 or later,
+  installed at `~/.local/bin/squads-cli` or named by `$SQUADS_CLI_BIN`
+
+## Build and run
 
 ```
 ./build.sh
 open SquadsMac.app
 ```
 
+`build.sh` builds a release, draws the icon and copies `squads-cli` into the
+bundle. For development:
+
+```
+swift build
+swift test
+```
+
+On first launch the window shows a sign-in screen. It runs
+`squads-cli auth login` and shows you the device code to enter in your browser.
+
 Closing the window quits the app, which is also what stops the `watch` child.
+
+The bundle has an ad-hoc signature only: it runs on the Mac that built it, and
+another Mac refuses it. It also embeds `squads-cli`, which is GPL-3.0, so if you
+share a built `.app`, share the CLI's source and licence with it.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). `squads-cli` is a separate project under GPL-3.0.
 
 ## Pointing it at a CLI
 
@@ -20,10 +62,9 @@ The app looks for `squads-cli` in this order:
 3. `~/.local/bin/squads-cli`
 
 `build.sh` embeds whatever `$SQUADS_CLI_BIN` points at, falling back to
-`~/.local/bin/squads-cli`. It refuses to embed a build without the
-`watch --events` and `--include-self` flags the app depends on, which
-squads-cli 0.4.0 and later have. To run a branch build straight from the
-source tree:
+`~/.local/bin/squads-cli`. It refuses to embed a build older than 0.7.13 or
+without the `watch` flags the app depends on. To run a branch build straight
+from the source tree:
 
 ```
 SQUADS_CLI_BIN=/path/to/squads-cli/target/release/squads-cli \
@@ -49,6 +90,10 @@ One long-lived process and a handful of short ones.
 | The emoji catalogue | `emoji list --format json`, once, then from a file for a month |
 | A custom emote image | `emoji image <object-id> --output <file>`, once per emote |
 | You | `users me --format json`, once at launch |
+| Signing in | `auth login --format json`, from the sign-in screen |
+| Channels | `teams channels --format json`, ahead of the Channels tab |
+| Calendar | `calendar list --start <day> --end <day>`, for the week shown and every 10 minutes for reminders |
+| Mail | `mail folders`, then `mail list --focus focused\|other` every minute; `mail mark --read` when you open one |
 
 `--include-self` puts your own messages on the stream, so one sent from your
 phone moves its chat up the list here too. The copy you typed in this window is
@@ -138,8 +183,9 @@ disk between sessions.
 
 ## Signing in
 
-The window cannot do it. The device-code flow needs a browser, so it tells you
-to run `squads-cli auth login` in a terminal and tries again on the next launch.
+The sign-in screen runs `squads-cli auth login --format json`, which prints a
+device code. You enter it at Microsoft's sign-in page in your browser, and the
+window carries on once the CLI says the token is stored.
 
 ## Sending
 
@@ -152,9 +198,9 @@ breaks, so a Shift-Return would arrive as a space. The app escapes the text
 itself and joins the lines with `<br />`.
 
 A message appears the moment you press Return, before the network answers. The
-watch stream skips your own messages, so the real one only arrives when the
-conversation is refetched, which the app does as soon as the send returns. The
-local copy is then matched to it on its text, and drops. A send that fails
+watch stream sends your own messages back, so the real one arrives as an echo,
+or with the refetch that follows the send. The local copy is then matched to it
+on its text, and drops. A send that fails
 leaves the message on screen, outlined in red, with the reason and a button to
 try again.
 
@@ -173,27 +219,21 @@ Teams pads messages with.
 It drops: tables, headings beyond a paragraph break, `style` attributes,
 `@mentions` (the name shows, unstyled), and colour. An `<img>` shows its `alt`
 when Teams marks it as an emoji — the character is in the `alt` — and otherwise
-becomes an attachment placeholder. A real inline image needs an authenticated
-fetch from Teams, which is out of scope.
+is fetched with `chats download-image` and drawn in the message.
 
 ## Known gaps
 
 - **Your own message has no id until it is refetched.** `chats send` prints a
   success line, not the id it was given, so the copy on screen is matched to the
   real message on its text.
-- **A live message arrives as plain text.** The watch stream strips its own
-  HTML, so a message that arrives while you watch has no links or bold until
-  the chat is refetched.
-- **Read markers do nothing.** Teams says a read marker moved but not whose, so
-  clearing the unread dot on it would wipe a group chat the moment anyone else
-  looked. Unread clears when you open the chat.
 - **The picker only knows emotes it has seen.** Teams serves no list of a
   tenant's custom emotes, so the picker offers the ones that have turned up on
   messages this account has read. One nobody has used yet cannot be picked.
 - **A custom emote does not animate.** Teams serves them animated; the chip
   draws the first frame.
-- **No app icon**, and an ad-hoc signature only — fine here, refused on another
-  Mac.
+- **Ad-hoc signature only**: fine on the Mac that built it, refused on another.
+- **Mail and the calendar are read only.** To answer a mail, the reader opens it
+  in Outlook on the web.
 
 ## Icon
 
@@ -210,7 +250,7 @@ pixels at 16 pt, so the dots stay three dots instead of blurring into a band.
 swift test
 ```
 
-They cover the pure parts, against output captured from a live account in
+They cover the pure parts, against invented CLI output in
 `Tests/SquadsMacTests/Fixtures`: decoding a line of the event stream, rendering
 a message's HTML, the markup a sent message is built from with the matching that
 retires the local copy, and what a background refresh keeps of what is already
