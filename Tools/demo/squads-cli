@@ -75,6 +75,10 @@ def message(minutes_ago, who, html, reactions=None):
 
 
 CONVERSATION = [
+    message(1500, "priya", "<p>Did you see the survey results from the beta group?</p>"),
+    message(1497, "me", "<p>Just now. 4.3 out of 5, and most of the complaints are about setup time.</p>"),
+    message(1490, "priya", "<p>Same thing I hear in the calls. Let's make that the focus for 2.4</p>",
+            {"like": ["me"]}),
     message(95, "priya", "<p>Hey! Did the new onboarding build reach the beta group?</p>"),
     message(93, "me", "<p>Yes, it went out at 9. 140 people so far, no crash reports yet.</p>"),
     message(90, "priya", "<p>Nice. The step where you pick a workspace felt slow on my old laptop though</p>",
