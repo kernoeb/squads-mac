@@ -1,10 +1,14 @@
 name: Build
 
+# Text and screenshots change nothing the build checks. A tag push ignores
+# these paths, so a release always builds.
 on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
   release:
     types: [published]
   workflow_dispatch:
