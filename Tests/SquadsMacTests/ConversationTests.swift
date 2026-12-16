@@ -777,4 +777,47 @@ struct TypistTests {
         )
         #expect(who == "Ada F.")
     }
+
+    private func pushed(_ extra: String, html: String = "") throws -> StreamEvent.Post {
+        let html = html.replacingOccurrences(of: "\"", with: "\\\"")
+        let line = #"{"event":"message","chat_id":"19:kettle@thread.v2","message_id":"1893537901424","#
+            + #""from":"Ada Fenwick","from_mri":"8:orgid:u1","content":"","content_html":"\#(html)"\#(extra)}"#
+        guard case .message(let post) = try #require(StreamEvent.decode(line)) else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        return post
+    }
+
+    private static let file = #","files":[{"id":"f1","fileName":"plan.pdf","fileType":"pdf","#
+        + #""fileInfo":{"fileUrl":"https://x.test/plan.pdf"}}]"#
+
+    @Test("a file sent with no words is on screen as soon as it is pushed")
+    func showsPushedFile() throws {
+        let post = try pushed(Self.file)
+        #expect(!Conversation.deletes(post))
+        let shown = try #require(Conversation.appended(post, to: [], mine: false))
+        #expect(shown.first?.files.map(\.name) == ["plan.pdf"])
+    }
+
+    @Test("a deleted message goes, whatever it still carries")
+    func dropsDeleted() throws {
+        #expect(Conversation.deletes(try pushed(Self.file + #","deleted":true"#)))
+        #expect(Conversation.deletes(try pushed("")))
+    }
+
+    @Test("an update adds a late picture or file without calling it an edit")
+    func addsLateMedia() throws {
+        let before = try #require(
+            Conversation.appended(try pushed("", html: "<p><img alt=\"image\"></p>"), to: [], mine: false)
+        )[0]
+        let src = "https://eu-api.asm.skype.com/v1/objects/0-weu-d1-abc/views/imgo"
+        let after = Conversation.updated(
+            before, by: try pushed(Self.file, html: "<p><img src=\"\(src)\"></p>")
+        )
+        #expect(HTMLBlock.pictures(in: after.blocks).count == 1)
+        #expect(after.files.count == 1)
+        #expect(!after.edited)
+        // A reaction's update names no files, and must not take them away.
+        #expect(Conversation.updated(after, by: try pushed("", html: "<p><img src=\"\(src)\"></p>")) == after)
+    }
 }

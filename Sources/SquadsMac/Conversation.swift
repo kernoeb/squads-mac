@@ -637,7 +637,8 @@ final class Conversation: ObservableObject {
             authorMRI: post.fromMRI,
             at: post.at,
             blocks: blocks(of: post),
-            mine: mine
+            mine: mine,
+            files: post.files
         )])
     }
 
@@ -666,12 +667,29 @@ final class Conversation: ObservableObject {
             return
         }
         guard let at = messages.firstIndex(where: { $0.id == post.id }) else { return }
-        if Self.rewrites(post.text, of: messages[at]) {
-            messages[at].blocks = Self.blocks(of: post)
-            messages[at].edited = true
+        let next = Self.updated(messages[at], by: post)
+        if next != messages[at] {
+            messages[at] = next
             if let chat { keep(messages, for: chat) }
         }
         refreshReactions(of: post.id)
+    }
+
+    /// The message once an update has landed. Pictures and files are compared
+    /// apart from the words: one can be added once its upload is done, and that
+    /// is not someone rewriting the message.
+    nonisolated static func updated(_ message: Message, by post: StreamEvent.Post) -> Message {
+        var next = message
+        let blocks = blocks(of: post)
+        let pictures = HTMLBlock.pictures(in: blocks)
+        if rewrites(post.text, of: message) {
+            next.blocks = blocks
+            next.edited = true
+        } else if !pictures.isEmpty, pictures != HTMLBlock.pictures(in: message.blocks) {
+            next.blocks = blocks
+        }
+        if !post.files.isEmpty { next.files = post.files }
+        return next
     }
 
     /// What a pushed message draws as. The HTML is the same shape a fetched
@@ -683,12 +701,10 @@ final class Conversation: ObservableObject {
 
     /// Whether this update is a deletion.
     ///
-    /// The stream carries no stamp for one — the CLI puts `deletetime` on a
-    /// fetched message but not on a watch line — so a message emptied is the
-    /// only sign there is. Nothing else empties one: a reaction arrives as an
-    /// update carrying the message's own words.
+    /// A CLI older than 0.7.14 does not say, so a message with nothing left in
+    /// it counts too. One holding only a file has no words, and is not that.
     nonisolated static func deletes(_ post: StreamEvent.Post) -> Bool {
-        blocks(of: post).isEmpty
+        post.deleted || (blocks(of: post).isEmpty && post.files.isEmpty)
     }
 
     /// Whether an update's text is a new version of the message, rather than

@@ -31,6 +31,10 @@ enum StreamEvent: Sendable, Equatable {
         /// The message as Teams sent it. Empty from a CLI older than 0.6.0,
         /// and the plain `text` is all there is to draw then.
         var html: String = ""
+        /// Empty from a CLI older than 0.7.14, which also keeps back a message
+        /// that is only a file or a picture.
+        var files: [Attachment] = []
+        var deleted = false
     }
 
     /// The chat the event belongs to. Presence and loss are account-wide.
@@ -90,7 +94,9 @@ enum StreamEvent: Sendable, Equatable {
             // message, the other is when the CLI happened to print it.
             at: Timestamp.inMessageID(id) ?? raw.time.flatMap(Timestamp.parse) ?? Date(),
             text: raw.content ?? "",
-            html: raw.content_html ?? ""
+            html: raw.content_html ?? "",
+            files: (raw.files ?? []).compactMap(Attachment.init),
+            deleted: raw.deleted ?? false
         )
     }
 
@@ -103,6 +109,8 @@ enum StreamEvent: Sendable, Equatable {
         let from_mri: String?
         let content: String?
         let content_html: String?
+        let files: [FetchedMessage.File]?
+        let deleted: Bool?
         let unread: Bool?
         let read_upto: String?
         let time: String?

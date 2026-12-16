@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 262 tests, swift-testing (not XCTest)
+swift test                       # 292 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -15,8 +15,9 @@ swift test --filter <name>       # one test or one suite, by name
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events`,
 `--include-self` and `--report-activity` flags the app depends on, or one
-older than squads-cli 0.7.13, where `mail list --focus` splits the inbox into
-Focused and Other. 0.7.11 reconnects a push socket that died while
+older than squads-cli 0.7.14, where the watch stream stopped dropping pictures
+and files sent with no text, and gained `files` and `deleted`. 0.7.13 is where
+`mail list --focus` splits the inbox into Focused and Other. 0.7.11 reconnects a push socket that died while
 the Mac slept instead of waiting minutes for the kernel to drop it. 0.7.10 is
 where `teams channels` with no team lists every channel the Channels tab
 shows. 0.7.8 is where the `typing` event gained
