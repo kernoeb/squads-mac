@@ -1513,7 +1513,7 @@ private struct EmailCard: View {
             }
             link("Open in Mail", act: open)
             if download == .working {
-                ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 12)
+                ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 12, height: 12)
             }
         }
     }
@@ -1550,7 +1550,14 @@ private struct AttachmentView: View {
                 Image(systemName: symbol)
                     .font(.system(size: 13))
                     .foregroundStyle(theme.accent)
+                    .opacity(download == .working ? 0 : 1)
                     .frame(width: 15)
+                    // Over the icon, so the chip keeps its size while it loads.
+                    .overlay {
+                        if download == .working {
+                            ProgressView().controlSize(.small).scaleEffect(0.75)
+                        }
+                    }
                 Text(file.name)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(theme.text)
@@ -1564,9 +1571,6 @@ private struct AttachmentView: View {
                         .background {
                             RoundedRectangle(cornerRadius: 4).fill(theme.dim.opacity(0.14))
                         }
-                }
-                if download == .working {
-                    ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 12)
                 }
             }
             .padding(.horizontal, 9)
