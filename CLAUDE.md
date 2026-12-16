@@ -15,7 +15,8 @@ swift test --filter <name>       # one test or one suite, by name
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events`,
 `--include-self` and `--report-activity` flags the app depends on, or one
-older than squads-cli 0.7.14, where the watch stream stopped dropping pictures
+older than squads-cli 0.7.15, where `chats download-file` redeems a share link
+you have never opened. 0.7.14 is where the watch stream stopped dropping pictures
 and files sent with no text, and gained `files` and `deleted`. 0.7.13 is where
 `mail list --focus` splits the inbox into Focused and Other. 0.7.11 reconnects a push socket that died while
 the Mac slept instead of waiting minutes for the kernel to drop it. 0.7.10 is
