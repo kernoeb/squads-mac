@@ -974,11 +974,15 @@ final class Conversation: ObservableObject {
     nonisolated static func ownWords(_ blocks: [HTMLBlock]) -> String {
         blocks.compactMap { block in
             switch block.kind {
-            case .paragraph(let runs), .bullet(let runs):
+            case .paragraph(let runs), .bullet(let runs), .numbered(_, let runs):
                 return runs.map(\.body).joined()
+            case .code(let source):
+                return source
             case .card(let inner):
                 return ownWords(inner)
-            case .quote, .image:
+            case .table(let rows):
+                return rows.joined().map { ownWords($0.blocks) }.joined(separator: " ")
+            case .quote, .image, .gap:
                 return nil
             }
         }
@@ -1083,13 +1087,17 @@ final class Conversation: ObservableObject {
 
     private nonisolated static func text(of block: HTMLBlock) -> String {
         switch block.kind {
-        case .paragraph(let runs), .bullet(let runs):
+        case .paragraph(let runs), .bullet(let runs), .numbered(_, let runs):
             return runs.map(\.body).joined()
+        case .code(let source):
+            return source
+        case .table(let rows):
+            return rows.joined().flatMap(\.blocks).map(text(of:)).joined(separator: " ")
         case .quote(let author, let quoted):
             return ([author] + quoted.map(text(of:))).joined(separator: " ")
         case .card(let inner):
             return inner.map(text(of:)).joined(separator: " ")
-        case .image:
+        case .image, .gap:
             return ""
         }
     }

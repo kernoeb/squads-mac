@@ -257,9 +257,13 @@ final class Notifier: ObservableObject {
     nonisolated static func summary(of blocks: [HTMLBlock]) -> String {
         let words = blocks.compactMap { block -> String? in
             switch block.kind {
-            case .paragraph(let runs), .bullet(let runs): return runs.map(\.body).joined()
+            case .paragraph(let runs), .bullet(let runs), .numbered(_, let runs):
+                return runs.map(\.body).joined()
+            case .code(let source): return source
             case .card(let inner): return summary(of: inner)
-            case .image: return nil
+            case .table(let rows):
+                return rows.joined().map { summary(of: $0.blocks) }.joined(separator: " ")
+            case .image, .gap: return nil
             case .quote: return nil
             }
         }

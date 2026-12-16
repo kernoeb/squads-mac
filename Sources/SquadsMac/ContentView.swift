@@ -1286,7 +1286,7 @@ struct Face: View {
     }
 }
 
-private struct BlockView: View {
+struct BlockView: View {
     let block: HTMLBlock
     let theme: Theme
     /// Every picture of the whole message, handed down so a click on any one of
@@ -1306,6 +1306,31 @@ private struct BlockView: View {
                     .offset(y: -3)
                 line(runs)
             }
+
+        case .numbered(let number, let runs):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(number.map { "\($0)." } ?? "")
+                    .font(.system(size: Self.size).monospacedDigit())
+                    .foregroundStyle(theme.dim)
+                    .frame(minWidth: 18, alignment: .trailing)
+                line(runs)
+            }
+
+        case .code(let source):
+            Text(source)
+                .font(.system(size: Inline.codeSize, design: .monospaced))
+                .foregroundStyle(theme.text)
+                .lineSpacing(2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(theme.dim.opacity(0.10), in: Self.box)
+                .overlay(Self.box.strokeBorder(theme.dim.opacity(0.25)))
+
+        case .table(let rows):
+            TableView(rows: rows, theme: theme, album: album)
+
+        case .gap:
+            Color.clear.frame(width: 1, height: 6)
 
         case .quote(let author, let quoted):
             HStack(alignment: .top, spacing: 9) {
@@ -1347,7 +1372,10 @@ private struct BlockView: View {
     }
 
     private func styled(_ runs: [Inline]) -> Text {
-        runs.reduce(Text(verbatim: "")) { $0 + $1.text(theme) }
+        Inline.spaced(runs).reduce(Text(verbatim: "")) { line, piece in
+            let text = piece.run.text(theme)
+            return line + (piece.kerning > 0 ? text.kerning(piece.kerning) : text)
+        }
     }
 
     /// One line of a message, with the pointer turned into a hand over any
@@ -1358,6 +1386,7 @@ private struct BlockView: View {
             .font(.system(size: Self.size))
             .foregroundStyle(theme.text)
             .lineSpacing(2)
+            .codeBoxes(runs, size: Self.size, theme: theme)
             .linkCursor(runs, size: Self.size)
     }
 
@@ -1376,7 +1405,7 @@ extension Inline {
         case .italic(let s):
             return Text(s).italic()
         case .code(let s):
-            return Text(s).font(.system(size: 12.5, design: .monospaced))
+            return Text(s).font(.system(size: Self.codeSize, design: .monospaced))
         case .link(let s, _):
             // A `Text` only carries a link through an `AttributedString`, and
             // the colour has to travel with it or the accent is lost.

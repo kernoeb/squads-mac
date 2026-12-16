@@ -119,6 +119,53 @@ struct LinkCursor: ViewModifier {
     /// Where each link sits, in the text's own coordinates. A link that wraps
     /// gets one rectangle per line.
     static func rects(_ runs: [Inline], size: CGFloat, width: CGFloat) -> [NSRect] {
+        laidOut(runs, size: size, width: width) { layout, container in
+            var found: [NSRect] = []
+            for range in ranges(of: runs, where: { $0.destination != nil }) {
+                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                layout.enumerateEnclosingRects(
+                    forGlyphRange: glyphs,
+                    withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                    in: container
+                ) { rect, _ in
+                    found.append(rect)
+                }
+            }
+            return found
+        }
+    }
+
+    /// The box behind each run of inline code, one per line it wraps over.
+    /// Set from the baseline, so a taller run on the line does not stretch it.
+    static func codeBoxes(_ runs: [Inline], size: CGFloat, width: CGFloat) -> [NSRect] {
+        let font = NSFont.monospacedSystemFont(ofSize: Inline.codeSize, weight: .regular)
+        return laidOut(runs, size: size, width: width) { layout, container in
+            var found: [NSRect] = []
+            for range in ranges(of: runs, where: \.isCode) {
+                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                layout.enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, onLine, _ in
+                    let part = NSIntersectionRange(glyphs, onLine)
+                    guard part.length > 0 else { return }
+                    let rect = layout.boundingRect(forGlyphRange: part, in: container)
+                    let baseline = line.minY + layout.location(forGlyphAt: part.location).y
+                    // The last character's kerning is already the right padding.
+                    let ends = NSMaxRange(part) == NSMaxRange(glyphs)
+                    found.append(NSRect(
+                        x: rect.minX - Inline.codePadding,
+                        y: baseline - font.ascender - 0.5,
+                        width: rect.width + Inline.codePadding * (ends ? 1 : 2),
+                        height: font.ascender - font.descender + 1
+                    ))
+                }
+            }
+            return found
+        }
+    }
+
+    private static func laidOut(
+        _ runs: [Inline], size: CGFloat, width: CGFloat,
+        _ read: (NSLayoutManager, NSTextContainer) -> [NSRect]
+    ) -> [NSRect] {
         guard width > 0 else { return [] }
         let storage = NSTextStorage(attributedString: attributed(runs, size: size))
         let layout = NSLayoutManager()
@@ -130,29 +177,18 @@ struct LinkCursor: ViewModifier {
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
         layout.ensureLayout(for: container)
-
-        var found: [NSRect] = []
-        for range in ranges(of: runs) {
-            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            layout.enumerateEnclosingRects(
-                forGlyphRange: glyphs,
-                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                in: container
-            ) { rect, _ in
-                found.append(rect)
-            }
-        }
-        return found
+        // The layout manager does not retain its storage.
+        return withExtendedLifetime(storage) { read(layout, container) }
     }
 
-    /// The character ranges the links occupy, counted the way the string is
+    /// The character ranges the wanted runs occupy, counted the way the string is
     /// built below so the two cannot drift apart.
-    private static func ranges(of runs: [Inline]) -> [NSRange] {
+    private static func ranges(of runs: [Inline], where wanted: (Inline) -> Bool) -> [NSRange] {
         var ranges: [NSRange] = []
         var at = 0
         for run in runs {
             let length = (body(of: run) as NSString).length
-            if run.destination != nil { ranges.append(NSRange(location: at, length: length)) }
+            if wanted(run) { ranges.append(NSRange(location: at, length: length)) }
             at += length
         }
         return ranges
@@ -164,11 +200,12 @@ struct LinkCursor: ViewModifier {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 2
         let whole = NSMutableAttributedString()
-        for run in runs {
-            whole.append(NSAttributedString(
-                string: body(of: run),
-                attributes: [.font: font(for: run, size: size), .paragraphStyle: paragraph]
-            ))
+        for (run, kerning) in Inline.spaced(runs) {
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: font(for: run, size: size), .paragraphStyle: paragraph,
+            ]
+            if kerning > 0 { attributes[.kern] = kerning }
+            whole.append(NSAttributedString(string: body(of: run), attributes: attributes))
         }
         return whole
     }
@@ -182,7 +219,7 @@ struct LinkCursor: ViewModifier {
                 .systemFont(ofSize: size), toHaveTrait: .italicFontMask
             )
         case .code:
-            return .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+            return .monospacedSystemFont(ofSize: Inline.codeSize, weight: .regular)
         case .tinted(_, let tint):
             let font = NSFont.systemFont(
                 ofSize: tint.points(base: size), weight: tint.bold ? .semibold : .regular
@@ -202,7 +239,66 @@ struct LinkCursor: ViewModifier {
     }
 }
 
+extension Inline {
+    static let codeSize: CGFloat = 12.5
+    static let codePadding: CGFloat = 4
+
+    var isCode: Bool {
+        if case .code = self { return true }
+        return false
+    }
+
+    /// The runs with the kerning that makes room for the box around code.
+    /// Kerning rather than spaces, which would be copied along with the code.
+    static func spaced(_ runs: [Inline]) -> [(run: Inline, kerning: CGFloat)] {
+        var out: [(run: Inline, kerning: CGFloat)] = []
+        for (at, run) in runs.enumerated() {
+            let beforeCode = at + 1 < runs.count && runs[at + 1].isCode
+            switch run {
+            case .code(let s) where !s.isEmpty:
+                if s.count > 1 { out.append((.code(String(s.dropLast())), 0)) }
+                out.append((.code(String(s.suffix(1))), codePadding))
+            case .plain(let s) where beforeCode && !s.isEmpty:
+                if s.count > 1 { out.append((.plain(String(s.dropLast())), 0)) }
+                out.append((.plain(String(s.suffix(1))), codePadding))
+            default:
+                out.append((run, 0))
+            }
+        }
+        return out
+    }
+}
+
+/// The boxes behind the inline code of one paragraph.
+private struct CodeBoxes: View {
+    let runs: [Inline]
+    let size: CGFloat
+    let theme: Theme
+
+    var body: some View {
+        GeometryReader { proxy in
+            let boxes = Path { path in
+                for box in LinkCursor.codeBoxes(runs, size: size, width: proxy.size.width) {
+                    path.addRoundedRect(in: box, cornerSize: CGSize(width: 3.5, height: 3.5))
+                }
+            }
+            boxes.fill(theme.dim.opacity(0.10))
+            boxes.stroke(theme.dim.opacity(0.35), lineWidth: 0.5)
+        }
+    }
+}
+
 extension View {
+    /// Draws a box behind each run of inline code in this line of a message.
+    @ViewBuilder
+    func codeBoxes(_ runs: [Inline], size: CGFloat, theme: Theme) -> some View {
+        if runs.contains(where: \.isCode) {
+            background { CodeBoxes(runs: runs, size: size, theme: theme) }
+        } else {
+            self
+        }
+    }
+
     /// Turns the pointer into a hand over any link in this line of a message.
     @ViewBuilder
     func linkCursor(_ runs: [Inline], size: CGFloat) -> some View {

@@ -144,12 +144,25 @@ struct HTMLBlock: Identifiable, Sendable {
     enum Kind {
         case paragraph([Inline])
         case bullet([Inline])
+        /// An item of an ordered list. The number is nil on the lines after
+        /// its first one.
+        case numbered(Int?, [Inline])
+        /// Code set apart from the text, with its line breaks and indentation.
+        case code(String)
+        case table([[Cell]])
+        /// A blank line the sender left between two blocks.
+        case gap
         /// A reply quote. The author is empty on a forward.
         case quote(String, [HTMLBlock])
         /// A blockquote that quotes nobody. Teams draws it as a box around the
         /// sender's own words, which is how a card is sent.
         case card([HTMLBlock])
         case image(Picture)
+    }
+
+    struct Cell: Equatable, Sendable {
+        var blocks: [HTMLBlock] = []
+        var header = false
     }
 
     let id: Int
@@ -164,7 +177,8 @@ extension HTMLBlock {
             switch block.kind {
             case .image(let picture): return [picture]
             case .quote(_, let quoted), .card(let quoted): return pictures(in: quoted)
-            case .paragraph, .bullet: return []
+            case .table(let rows): return rows.joined().flatMap { pictures(in: $0.blocks) }
+            case .paragraph, .bullet, .numbered, .code, .gap: return []
             }
         }
     }
@@ -181,6 +195,10 @@ extension HTMLBlock.Kind: Equatable {
         switch (lhs, rhs) {
         case (.paragraph(let a), .paragraph(let b)): return a == b
         case (.bullet(let a), .bullet(let b)): return a == b
+        case (.numbered(let a, let x), .numbered(let b, let y)): return a == b && x == y
+        case (.code(let a), .code(let b)): return a == b
+        case (.table(let a), .table(let b)): return a == b
+        case (.gap, .gap): return true
         case (.quote(let a, let x), .quote(let b, let y)): return a == b && x == y
         case (.card(let a), .card(let b)): return a == b
         case (.image(let a), .image(let b)): return a == b
@@ -198,12 +216,12 @@ enum HTMLText {
     private static let opaque: Set<String> = ["script", "style", "head"]
 
     static func render(_ html: String) -> [HTMLBlock] {
-        var id = 0
         var parser = Parser(Array(html))
-        return parser.parse().map { kind in
-            defer { id += 1 }
-            return HTMLBlock(id: id, kind: kind)
-        }
+        return numbered(parser.parse())
+    }
+
+    private static func numbered(_ kinds: [HTMLBlock.Kind]) -> [HTMLBlock] {
+        kinds.enumerated().map { HTMLBlock(id: $0.offset, kind: $0.element) }
     }
 
     /// Wraps text that is already plain — the watch stream strips its own HTML.
@@ -285,9 +303,17 @@ enum HTMLText {
         /// takes back exactly the style its own opening tag set.
         private var tints: [Tint] = []
         private var inItem = false
+        /// One entry per open list: the next number, or nil for bullets.
+        private var lists: [Int?] = []
+        /// The number the open item has still to show.
+        private var number: Int?
+        /// Whether the open block holds a `&nbsp;`, which is how Teams writes
+        /// a blank line.
+        private var padded = false
 
-        init(_ chars: [Character]) {
+        init(_ chars: [Character], bold: Bool = false) {
             self.chars = chars
+            self.bold = bold ? 1 : 0
         }
 
         mutating func parse() -> [HTMLBlock.Kind] {
@@ -302,16 +328,38 @@ enum HTMLText {
                 }
             }
             flushBlock()
+            if case .gap = blocks.last { blocks.removeLast() }
             return blocks
         }
 
         private mutating func handle(_ tag: Tag) {
             switch tag.name {
-            case "p", "div", "ul", "ol", "br", "h1", "h2", "h3", "h4":
+            case "p", "div":
                 flushBlock()
+            case "br":
+                // A break with nothing before it on its line is a blank line.
+                if runs.isEmpty, text.isEmpty { padded = true }
+                flushBlock()
+            case "h1", "h2", "h3", "h4", "h5", "h6":
+                flushBlock()
+                heading(tag)
+            case "ul", "ol":
+                flushBlock()
+                if tag.closing {
+                    _ = lists.popLast()
+                } else {
+                    lists.append(tag.name == "ol" ? tag["start"].flatMap(Int.init) ?? 1 : nil)
+                }
             case "li":
                 flushBlock()
                 inItem = !tag.closing
+                number = nil
+                if !tag.closing, let next = lists.last ?? nil {
+                    number = next
+                    lists[lists.count - 1] = next &+ 1
+                }
+            case "table" where !tag.closing:
+                table()
             case "b", "strong":
                 flushRun()
                 bold += tag.closing ? -1 : 1
@@ -321,7 +369,12 @@ enum HTMLText {
             case "i", "em":
                 flushRun()
                 italic += tag.closing ? -1 : 1
-            case "code", "pre":
+            case "pre" where !tag.closing:
+                flushBlock()
+                var inner = Parser(takeElement("pre"))
+                let source = inner.verbatim()
+                if !source.isEmpty { blocks.append(.code(source)) }
+            case "code":
                 flushRun()
                 code += tag.closing ? -1 : 1
             case "a":
@@ -352,6 +405,74 @@ enum HTMLText {
             tints = before.map { [$0] } ?? []
             flushRun()
             tints = after
+        }
+
+        private mutating func heading(_ tag: Tag) {
+            if tag.closing {
+                bold -= 1
+                _ = tints.popLast()
+            } else {
+                bold += 1
+                let size = ["h1": 20, "h2": 18, "h3": 16][tag.name] ?? 14
+                tints.append(Tint(style: "font-size:\(size)px"))
+            }
+        }
+
+        /// The characters as they are, spaces included, with the tags dropped.
+        private mutating func verbatim() -> String {
+            var source = ""
+            while i < chars.count {
+                if chars[i] == "<", let tag = readTag() {
+                    if tag.name == "br" { source.append("\n") }
+                } else if chars[i] == "&" {
+                    source.append(readEntity())
+                } else {
+                    source.append(chars[i])
+                    i += 1
+                }
+            }
+            return source.replacingOccurrences(of: "\u{00A0}", with: " ")
+                .trimmingCharacters(in: .newlines)
+        }
+
+        /// The most columns one cell may claim: the sender picks the number.
+        private static let widestSpan = 20
+
+        private mutating func table() {
+            flushBlock()
+            var inner = Parser(takeElement("table"))
+            let rows = inner.rows()
+            let columns = rows.map(\.count).max() ?? 0
+            guard columns > 0 else { return }
+            blocks.append(.table(rows.map { row in
+                row + Array(repeating: HTMLBlock.Cell(), count: columns - row.count)
+            }))
+        }
+
+        private mutating func rows() -> [[HTMLBlock.Cell]] {
+            var rows: [[HTMLBlock.Cell]] = []
+            while i < chars.count {
+                guard chars[i] == "<", let tag = readTag() else {
+                    i += 1
+                    continue
+                }
+                guard !tag.closing else { continue }
+                if tag.name == "tr" { rows.append([]) }
+                guard tag.name == "td" || tag.name == "th" else { continue }
+                if rows.isEmpty { rows.append([]) }
+                // Teams has no `th` of its own: a shaded first row is the header.
+                let shaded = rows.count == 1 && tag["style"]?.contains("background") == true
+                var content = Parser(takeElement(tag.name), bold: tag.name == "th")
+                let cell = HTMLBlock.Cell(
+                    blocks: numbered(content.parse()), header: tag.name == "th" || shaded
+                )
+                let span = min(max(tag["colspan"].flatMap(Int.init) ?? 1, 1), Self.widestSpan)
+                rows[rows.count - 1].append(cell)
+                for _ in 1..<span {
+                    rows[rows.count - 1].append(HTMLBlock.Cell(header: cell.header))
+                }
+            }
+            return rows.filter { !$0.isEmpty }
         }
 
         /// Teams wraps every emoji in an `<img>` carrying the character itself
@@ -393,11 +514,7 @@ enum HTMLText {
                 author = name
                 quoted.removeFirst()
             }
-            var id = 0
-            let body = quoted.map { kind -> HTMLBlock in
-                defer { id += 1 }
-                return HTMLBlock(id: id, kind: kind)
-            }
+            let body = numbered(quoted)
             guard !body.isEmpty || !author.isEmpty else { return }
             if author.isEmpty, tag["itemtype"] == nil {
                 blocks.append(.card(body))
@@ -439,6 +556,7 @@ enum HTMLText {
                 text.append(c)
                 return
             }
+            if c == "\u{00A0}" { padded = true }
             if text.last == " " { return }
             // A block never opens on a space, but the gap between two styled
             // runs is real: dropping it glues "bold" to the word after it.
@@ -479,9 +597,31 @@ enum HTMLText {
 
         private mutating func flushBlock() {
             flushRun()
-            defer { runs = [] }
-            guard let trimmed = trim(runs) else { return }
-            blocks.append(inItem ? .bullet(trimmed) : .paragraph(trimmed))
+            defer {
+                runs = []
+                padded = false
+            }
+            guard let trimmed = trim(runs) else {
+                if padded, !inItem { gap() }
+                return
+            }
+            if !inItem {
+                blocks.append(.paragraph(trimmed))
+            } else if lists.last ?? nil != nil {
+                blocks.append(.numbered(number, trimmed))
+                number = nil
+            } else {
+                blocks.append(.bullet(trimmed))
+            }
+        }
+
+        /// Only between two blocks, and only one: Teams pads messages with
+        /// blank lines at either end and after a quote.
+        private mutating func gap() {
+            switch blocks.last {
+            case nil, .gap, .quote: return
+            default: blocks.append(.gap)
+            }
         }
 
         /// Drops the spaces left at either end by the tags, and blocks that
@@ -588,8 +728,6 @@ enum HTMLText {
             return c
         }
 
-        /// `&nbsp;` becomes a normal space on purpose: Teams pads messages with
-        /// it, and keeping it would leave spacer paragraphs on screen.
         static func entity(_ name: String) -> Character? {
             switch name.lowercased() {
             case "amp": return "&"
@@ -597,7 +735,7 @@ enum HTMLText {
             case "gt": return ">"
             case "quot": return "\""
             case "apos", "#39": return "'"
-            case "nbsp": return " "
+            case "nbsp": return "\u{00A0}"
             default: break
             }
             guard name.hasPrefix("#") else { return nil }

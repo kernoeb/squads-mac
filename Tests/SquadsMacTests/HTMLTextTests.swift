@@ -52,7 +52,83 @@ struct HTMLTextTests {
         #expect(blocks.map(\.kind) == [.bullet([.plain("one")]), .bullet([.plain("two")])])
     }
 
-    @Test("entities decode, and a nbsp-only paragraph disappears")
+    @Test("an ordered list keeps its numbers, around a nested one too")
+    func rendersNumberedList() {
+        let blocks = HTMLText.render(
+            "<ol start=\"3\"><li>a<br>more</li><li>b<ul><li>in</li></ul></li><li>c</li></ol>"
+        )
+        #expect(blocks.map(\.kind) == [
+            .numbered(3, [.plain("a")]), .numbered(nil, [.plain("more")]),
+            .numbered(4, [.plain("b")]), .bullet([.plain("in")]), .numbered(5, [.plain("c")]),
+        ])
+    }
+
+    @Test("a table keeps its rows, its header and the styles in its cells")
+    func rendersTable() {
+        let blocks = HTMLText.render("""
+        <p>before</p><table><tbody>
+        <tr><td style="background-color:#f0f0f0"><b>Shelf</b></td><td style="background-color:#f0f0f0"><b>Jars</b></td></tr>
+        <tr><td>Top</td><td><code>12</code></td></tr>
+        <tr><td colspan="2">none</td></tr><tr><td>short</td></tr>
+        </tbody></table><p>after</p>
+        """)
+        #expect(blocks.count == 3)
+        guard case .table(let rows) = blocks[1].kind else {
+            Issue.record("not a table: \(blocks.map(\.kind))")
+            return
+        }
+        #expect(rows.map(\.count) == [2, 2, 2, 2])
+        #expect(rows.map { $0[0].header } == [true, false, false, false])
+        #expect(rows[0][1].blocks.map(\.kind) == [.paragraph([.bold("Jars")])])
+        #expect(rows[1][1].blocks.map(\.kind) == [.paragraph([.code("12")])])
+        #expect(Conversation.ownWords(blocks).hasPrefix("before Shelf Jars Top 12 none"))
+    }
+
+    @Test("a th is a bold header, and no cell can claim a million columns")
+    func boundsTable() {
+        let blocks = HTMLText.render(#"<table><tr><th colspan="1000000">x</th></tr></table>"#)
+        guard case .table(let rows) = blocks.first?.kind else {
+            Issue.record("not a table")
+            return
+        }
+        #expect(rows[0].count == 20)
+        #expect(rows[0][0].header)
+        #expect(rows[0][0].blocks.map(\.kind) == [.paragraph([.bold("x")])])
+    }
+
+    @Test("a code block keeps its line breaks and its indentation")
+    func rendersCodeBlock() {
+        let blocks = HTMLText.render(
+            "<pre><code>if a &lt; b {<br>&nbsp;&nbsp;go()\n}</code></pre><p>after</p>"
+        )
+        #expect(blocks.map(\.kind) == [.code("if a < b {\n  go()\n}"), .paragraph([.plain("after")])])
+    }
+
+    @Test("a blank line shows between two blocks, once, and never at either end")
+    func keepsGaps() {
+        let blank = "<p>&nbsp;</p>"
+        let blocks = HTMLText.render("\(blank)<p>a</p>\(blank)\(blank)<p>b<br><br>c</p>\(blank)")
+        #expect(blocks.map(\.kind) == [
+            .paragraph([.plain("a")]), .gap, .paragraph([.plain("b")]), .gap, .paragraph([.plain("c")]),
+        ])
+    }
+
+    @Test("a heading is bold and larger, and the text after it is neither")
+    func rendersHeading() {
+        let blocks = HTMLText.render("<h1>Big</h1><p>small</p>")
+        #expect(blocks.map(\.kind) == [
+            .paragraph([.tinted("Big", Tint(style: "font-size:20px", bold: true))]),
+            .paragraph([.plain("small")]),
+        ])
+    }
+
+    @Test("long columns share the width the short ones leave")
+    func sharesTableWidth() {
+        #expect(TableLayout.widths(natural: [80, 90], in: 400) == [80, 90])
+        #expect(TableLayout.widths(natural: [80, 900, 700], in: 480) == [80, 200, 200])
+    }
+
+    @Test("entities decode, and a leading nbsp-only paragraph disappears")
     func decodesEntities() {
         let blocks = HTMLText.render("<p>&nbsp;</p><p>a &amp; b &lt;c&gt; &quot;d&quot; &#233; &#x41;</p>")
         #expect(blocks.map(\.kind) == [.paragraph([.plain("a & b <c> \"d\" é A")])])
@@ -251,9 +327,11 @@ struct HTMLTextTests {
     private func runs(_ blocks: [HTMLBlock]) -> [Inline] {
         blocks.flatMap { block -> [Inline] in
             switch block.kind {
-            case .paragraph(let runs), .bullet(let runs): return runs
+            case .paragraph(let runs), .bullet(let runs), .numbered(_, let runs): return runs
+            case .table(let rows): return rows.joined().flatMap { self.runs($0.blocks) }
+            case .code(let source): return [.code(source)]
             case .quote(_, let quoted), .card(let quoted): return self.runs(quoted)
-            case .image: return []
+            case .image, .gap: return []
             }
         }
     }

@@ -23,6 +23,17 @@ struct LinkCursorTests {
         #expect(rects([.plain("nothing to click here")]).isEmpty)
     }
 
+    @Test("inline code gets a box per line, clear of the text around it")
+    func boxesCode() {
+        let runs: [Inline] = [.plain("open ("), .code("shelf.csv"), .plain(") now")]
+        let boxes = LinkCursor.codeBoxes(runs, size: size, width: width)
+        #expect(boxes.count == 1)
+        #expect(boxes.allSatisfy { $0.width > 60 && $0.height < 18 })
+        #expect(LinkCursor.codeBoxes(runs, size: size, width: 60).count >= 1)
+        #expect(LinkCursor.codeBoxes([.plain("none")], size: size, width: width).isEmpty)
+        #expect(Inline.spaced(runs).map(\.run.body).joined() == "open (shelf.csv) now")
+    }
+
     /// A link the app will not open is not a link: no hand over it.
     @Test("a run pointing somewhere the window will not go is not tracked")
     func refusedScheme() {
