@@ -238,6 +238,7 @@ struct FetchedMessage: Decodable {
 
         struct Info: Decodable {
             let fileUrl: String?
+            let shareUrl: String?
         }
     }
 }
@@ -246,9 +247,11 @@ extension Attachment {
     /// Nil when the row names no file the window could ever fetch.
     init?(_ raw: FetchedMessage.File) {
         guard let id = raw.id ?? raw.itemid ?? raw.fileName else { return nil }
-        guard let source = raw.fileInfo?.fileUrl ?? raw.objectUrl ?? raw.id ?? raw.itemid else {
-            return nil
-        }
+        // The share link first: the plain path answers 403 until you have
+        // opened the link once.
+        let urls = [raw.fileInfo?.shareUrl, raw.fileInfo?.fileUrl, raw.objectUrl]
+        guard let source = urls.compactMap({ $0 }).first(where: { !$0.isEmpty }) ?? raw.id ?? raw.itemid
+        else { return nil }
         self.id = id
         name = raw.fileName ?? "Attachment"
         kind = raw.fileType ?? ""

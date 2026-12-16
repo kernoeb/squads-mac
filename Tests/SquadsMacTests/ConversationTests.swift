@@ -18,7 +18,7 @@ struct ConversationTests {
         #expect(message.files.map(\.name) == ["widget-handbook.pdf", "widget-sizes.xlsx"])
         #expect(message.files.map(\.kind) == ["pdf", "xlsx"])
         // The download is handed a URL, which spares the CLI a scan of the chat.
-        #expect(message.files[0].source.hasSuffix("widget-handbook.pdf"))
+        #expect(message.files[0].source.hasSuffix("IQDt7fakeShareIdvalue00000"))
         // Teams leaves `fileInfo` off some attachments; the object URL stands in.
         #expect(message.files[1].source.hasSuffix("widget-sizes.xlsx"))
     }
@@ -797,6 +797,19 @@ struct TypistTests {
         #expect(!Conversation.deletes(post))
         let shown = try #require(Conversation.appended(post, to: [], mine: false))
         #expect(shown.first?.files.map(\.name) == ["plan.pdf"])
+    }
+
+    @Test("a file is fetched through its share link when it has one")
+    func prefersShareLink() throws {
+        func source(_ info: String) throws -> String? {
+            let json = #"{"id":"f1","objectUrl":"https://x.test/object","fileInfo":\#(info)}"#
+            let raw = try JSONDecoder().decode(FetchedMessage.File.self, from: Data(json.utf8))
+            return Attachment(raw)?.source
+        }
+        let path = #""fileUrl":"https://x.test/path""#
+        #expect(try source("{\(path),\"shareUrl\":\"https://x.test/share\"}") == "https://x.test/share")
+        #expect(try source("{\(path),\"shareUrl\":\"\"}") == "https://x.test/path")
+        #expect(try source("null") == "https://x.test/object")
     }
 
     @Test("a deleted message goes, whatever it still carries")
