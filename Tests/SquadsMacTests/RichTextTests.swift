@@ -238,6 +238,12 @@ struct RichTextViewTests {
         ("say *two words* (_now_) ok", "<p>say <b>two words</b> (<i>now</i>) ok</p>"),
         ("*_a_*", "<p><b><i>a</i></b></p>"), ("_*a*_", "<p><b><i>a</i></b></p>"),
         ("2*3*4 and 2 * 3 * 4", "<p>2*3*4 and 2 * 3 * 4</p>"),
+        ("~a~ and *~b~*", "<p><s>a</s> and <b><s>b</s></b></p>"), ("~/a and ~/b", "<p>~/a and ~/b</p>"),
+        ("see [the *new* page](widgets.example/a?b=1&c=2) now",
+         #"<p>see <a href="https://widgets.example/a?b=1&amp;c=2">the </a><a href="https://widgets.example/a?b=1&amp;c=2"><b>new</b></a><a href="https://widgets.example/a?b=1&amp;c=2"> page</a> now</p>"#),
+        ("[x](javascript:alert)", "<p>[x](javascript:alert)</p>"), ("a[0](b c)", "<p>a[0](b c)</p>"),
+        ("# One\ntext", "<h1>One</h1><p>text</p>"), ("### Three", "<h3>Three</h3>"),
+        ("#### x #tag", "<p>#### x #tag</p>"),
         ("snake_case_name __init__", "<p>snake_case_name __init__</p>"),
     ])
     func singleMarks(_ typed: String, _ expected: String) {

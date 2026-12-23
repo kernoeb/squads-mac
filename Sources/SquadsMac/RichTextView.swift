@@ -751,6 +751,7 @@ final class RichTextView: NSTextView {
             var kind: RichBlock.Kind?
             if before == "- " || before == "* " { kind = .bullet }
             if before == "```" { kind = .newCode }
+            if let marks = before.wholeMatch(of: #/(#{1,3}) /#)?.1 { kind = .heading(marks.count) }
             if let digits = before.wholeMatch(of: #/([0-9]{1,3})[.)] /#)?.1 { kind = .numbered(Int(digits) ?? 1) }
             if let kind {
                 splitUndo()
@@ -768,8 +769,30 @@ final class RichTextView: NSTextView {
         if typed == "`" { wrap(before, #/(`[^`]+`)$/#, caret, \.code) }
         // One mark, as in Teams, only where a word starts: `2*3*4` and
         // `snake_case_name` are left alone.
-        if typed == "*" { wrap(before, #/(?:^|[\s(\["'«_])(\*[^*\s](?:[^*]*[^*\s])?\*)$/#, caret, \.bold) }
-        if typed == "_" { wrap(before, #/(?:^|[\s(\["'«*])(_[^_\s](?:[^_]*[^_\s])?_)$/#, caret, \.italic) }
+        if typed == "*" { wrap(before, #/(?:^|[\s(\["'«_~])(\*[^*\s](?:[^*]*[^*\s])?\*)$/#, caret, \.bold) }
+        if typed == "~" { wrap(before, #/(?:^|[\s(\["'«*_])(~[^~\s](?:[^~]*[^~\s])?~)$/#, caret, \.strike) }
+        if typed == ")" { link(before, caret) }
+        if typed == "_" { wrap(before, #/(?:^|[\s(\["'«*~])(_[^_\s](?:[^_]*[^_\s])?_)$/#, caret, \.italic) }
+    }
+
+    /// `[words](address)`, left as typed when the address is not one.
+    private func link(_ before: String, _ caret: Int) {
+        guard let match = before.firstMatch(of: #/\[([^\[\]]+)\]\(([^()\s]+)\)$/#),
+              let url = Self.address(String(match.2))
+        else { return }
+        let length = (String(match.0) as NSString).length
+        let whole = NSRange(location: caret - length, length: length)
+        let words = NSRange(location: whole.location + 1, length: (String(match.1) as NSString).length)
+        let piece = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: words))
+        piece.enumerateAttribute(.richFormat, in: NSRange(location: 0, length: piece.length)) { value, run, _ in
+            var next = value as? RichFormat ?? RichFormat()
+            next.link = HTMLText.escape(url)
+            piece.addAttribute(.richFormat, value: next, range: run)
+        }
+        let after = format
+        splitUndo()
+        insert(piece, at: whole)
+        type(after)
     }
 
     /// Undo groups everything one key press did. Ending the group here makes the
