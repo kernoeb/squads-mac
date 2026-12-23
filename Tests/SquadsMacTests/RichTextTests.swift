@@ -177,7 +177,7 @@ struct RichTextViewTests {
 
     @Test("backquotes and stars format what is between them")
     func inlineShorthands() {
-        type("run `ls -l` **now** ok")
+        type("run `ls -l` *now* ok")
         #expect(html == "<p>run <code>ls -l</code> <b>now</b> ok</p>")
         view.load(RichText())
         type("2 * 3 ** 4 and a-b - c")
@@ -185,7 +185,7 @@ struct RichTextViewTests {
     }
 
     /// AppKit hands the style of a deleted character to the next one typed.
-    @Test("emptying the box forgets the style of what was in it", arguments: ["**a**", "`a`"])
+    @Test("emptying the box forgets the style of what was in it", arguments: ["*a*", "`a`"])
     func forgetsDeletedStyle(_ typed: String) {
         type(typed)
         view.deleteBackward(nil)
@@ -206,7 +206,7 @@ struct RichTextViewTests {
 
     @Test("a deleted bold letter leaves what follows as the text before it")
     func forgetsMidLine() {
-        type("x **a**")
+        type("x *a*")
         view.deleteBackward(nil)
         type("b")
         #expect(html == "<p>x b</p>")
@@ -231,6 +231,18 @@ struct RichTextViewTests {
         #expect(html == "<pre><code>a<br>b</code></pre>")
         view.load(RichText(html: "<blockquote><p>said</p></blockquote>"))
         #expect(!view.continueBlock())
+    }
+
+    @Test("one star is bold and one underscore is italic, as in Teams", arguments: [
+        ("*a*", "<p><b>a</b></p>"), ("_a_", "<p><i>a</i></p>"), ("**a**", "<p>**a**</p>"),
+        ("say *two words* (_now_) ok", "<p>say <b>two words</b> (<i>now</i>) ok</p>"),
+        ("*_a_*", "<p><b><i>a</i></b></p>"), ("_*a*_", "<p><b><i>a</i></b></p>"),
+        ("2*3*4 and 2 * 3 * 4", "<p>2*3*4 and 2 * 3 * 4</p>"),
+        ("snake_case_name __init__", "<p>snake_case_name __init__</p>"),
+    ])
+    func singleMarks(_ typed: String, _ expected: String) {
+        type(typed)
+        #expect(html == expected)
     }
 
     @Test("undo takes a list back to the dash")
@@ -482,8 +494,8 @@ struct RichTextViewTests {
     @Test("stars and backquotes typed in inline code stay as they are")
     func shorthandInCode() {
         view.toggle(\.code)
-        type("x**2**")
-        #expect(html == "<p><code>x**2**</code></p>")
+        type("x *2*")
+        #expect(html == "<p><code>x *2*</code></p>")
     }
 
     @Test("an address pasted over an address replaces it")

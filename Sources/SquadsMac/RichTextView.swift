@@ -765,8 +765,11 @@ final class RichTextView: NSTextView {
                 return
             }
         }
-        if typed == "`" { wrap(before, #/`([^`]+)`$/#, 1, caret, \.code) }
-        if typed == "*" { wrap(before, #/\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/#, 2, caret, \.bold) }
+        if typed == "`" { wrap(before, #/(`[^`]+`)$/#, caret, \.code) }
+        // One mark, as in Teams, only where a word starts: `2*3*4` and
+        // `snake_case_name` are left alone.
+        if typed == "*" { wrap(before, #/(?:^|[\s(\["'«_])(\*[^*\s](?:[^*]*[^*\s])?\*)$/#, caret, \.bold) }
+        if typed == "_" { wrap(before, #/(?:^|[\s(\["'«*])(_[^_\s](?:[^_]*[^_\s])?_)$/#, caret, \.italic) }
     }
 
     /// Undo groups everything one key press did. Ending the group here makes the
@@ -781,13 +784,13 @@ final class RichTextView: NSTextView {
     }
 
     private func wrap(
-        _ before: String, _ pattern: Regex<(Substring, Substring)>, _ marks: Int, _ caret: Int,
+        _ before: String, _ pattern: Regex<(Substring, Substring)>, _ caret: Int,
         _ style: WritableKeyPath<RichFormat, Bool>
     ) {
         guard let match = before.firstMatch(of: pattern) else { return }
-        let length = (String(match.0) as NSString).length
+        let length = (String(match.1) as NSString).length
         let whole = NSRange(location: caret - length, length: length)
-        let inner = NSRange(location: whole.location + marks, length: length - 2 * marks)
+        let inner = NSRange(location: whole.location + 1, length: length - 2)
         let piece = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: inner))
         piece.enumerateAttribute(.richFormat, in: NSRange(location: 0, length: piece.length)) { value, run, _ in
             var next = value as? RichFormat ?? RichFormat()
