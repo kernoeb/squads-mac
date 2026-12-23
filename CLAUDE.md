@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 293 tests, swift-testing (not XCTest)
+swift test                       # 349 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -15,8 +15,8 @@ swift test --filter <name>       # one test or one suite, by name
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events`,
 `--include-self` and `--report-activity` flags the app depends on, or one
-older than squads-cli 0.7.15, where `chats download-file` redeems a share link
-you have never opened. 0.7.14 is where the watch stream stopped dropping pictures
+older than squads-cli 0.8.0, which added `chats edit`. 0.7.15 is where
+`chats download-file` redeems a share link you have never opened. 0.7.14 is where the watch stream stopped dropping pictures
 and files sent with no text, and gained `files` and `deleted`. 0.7.13 is where
 `mail list --focus` splits the inbox into Focused and Other. 0.7.11 reconnects a push socket that died while
 the Mac slept instead of waiting minutes for the kernel to drop it. 0.7.10 is
@@ -130,6 +130,25 @@ Graph has one for a channel, and pointing it at a chat answers 404. What makes
 a message a reply is its HTML opening with a `schema.skype.com/Reply`
 blockquote naming the message answered. The CLI builds that; the window only
 picks the target and hands it over.
+
+**An edit replaces the whole text, so the box has to hold all of it.** The CLI
+keeps the reply quote, the pictures and the files, and nothing else. `RichText`
+reads the rest into the box and writes it back; what the box cannot edit, a
+table say, is one character carrying its own HTML. A mention is stored without
+its `@`, which is put back, because the CLI only keeps a mention it finds as
+`@Name`. A tag `RichReader` does not know is lost on the first edit.
+
+**The message box says what text is, not how it looks.** Every character carries
+a `RichFormat` and a `RichBlock`, and `RichStyle` works out the fonts from them.
+List markers are drawn in `drawBackground`, never typed. The empty last line has
+no character to carry a block, so `RichTextView.tail` holds it. Loading a
+message empties the undo stack: its steps belong to text that is gone.
+
+**What you type has to sit where it will once sent.** A row is SwiftUI and the
+box is TextKit, so both take their gaps and padding from `BlockMetrics`: change
+a number there, never in one of them. `RichLayout` adds the padding to the line
+fragments, because AppKit drops paragraph spacing above a first line. It depends
+on the neighbouring lines, so every change lays the whole box out again.
 
 **A read receipt needs both sources, and neither covers the other.** The push
 socket reports someone's read marker only when they move it, which says nothing

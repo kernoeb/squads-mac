@@ -90,7 +90,7 @@ struct ConversationTests {
         let pending = Pending(text: typed, at: sent)
         let streamed = message(id: "1", text: typed, at: sent, mine: true)
         var stored = streamed
-        stored.blocks = HTMLText.render(HTMLText.markup(typed))
+        stored.blocks = HTMLText.render(RichText(plain: typed).html)
         #expect(Conversation.settled([pending], by: [streamed]) == [pending.id])
         #expect(Conversation.settled([pending], by: [stored]) == [pending.id])
     }

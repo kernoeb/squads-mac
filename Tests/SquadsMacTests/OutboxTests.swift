@@ -9,23 +9,23 @@ import Testing
 struct OutboxTests {
     @Test("plain text becomes one paragraph, escaped")
     func escapesOneLine() {
-        #expect(HTMLText.markup("a < b & c") == "<p>a &lt; b &amp; c</p>")
+        #expect(RichText(plain: "a < b & c").html == "<p>a &lt; b &amp; c</p>")
     }
 
     @Test("a line break survives as a break, not as a space")
     func keepsLineBreaks() {
-        #expect(HTMLText.markup("one\ntwo") == "<p>one<br />two</p>")
+        #expect(RichText(plain: "one\ntwo").html == "<p>one<br />two</p>")
     }
 
-    @Test("a blank line starts a new paragraph")
-    func splitsParagraphs() {
-        #expect(HTMLText.markup("one\n\ntwo") == "<p>one</p><p>two</p>")
+    @Test("a blank line is still there once it is sent")
+    func keepsBlankLines() {
+        #expect(RichText(plain: "one\n\ntwo").html == "<p>one<br /><br />two</p>")
     }
 
     @Test("a URL goes out as a link, with the text around it kept")
     func linksAURL() {
         #expect(
-            HTMLText.markup("see https://example.com/a?b=1&c=2 now")
+            RichText(plain: "see https://example.com/a?b=1&c=2 now").html
                 == "<p>see <a href=\"https://example.com/a?b=1&amp;c=2\">https://example.com/a?b=1&amp;c=2</a> now</p>"
         )
     }
@@ -33,14 +33,14 @@ struct OutboxTests {
     @Test("a bare domain goes out as a link too")
     func linksABareDomain() {
         #expect(
-            HTMLText.markup("on example.com")
+            RichText(plain: "on example.com").html
                 == "<p>on <a href=\"http://example.com\">example.com</a></p>"
         )
     }
 
     @Test("a sent link comes back as a link run")
     func rendersASentLink() {
-        let blocks = HTMLText.render(HTMLText.markup("https://example.com"))
+        let blocks = HTMLText.render(RichText(plain: "https://example.com").html)
         guard case .paragraph(let runs) = blocks.first?.kind else {
             Issue.record("no paragraph")
             return
@@ -50,7 +50,7 @@ struct OutboxTests {
 
     @Test("nothing but whitespace makes no markup")
     func refusesEmpty() {
-        #expect(HTMLText.markup("  \n\n ").isEmpty)
+        #expect(RichText(plain: "  \n\n ").html.isEmpty)
     }
 
     /// The shape `chats messages` hands back for this exact text: Teams
@@ -65,7 +65,7 @@ struct OutboxTests {
     @Test("our own markup survives the trip back through the renderer")
     func matchesOwnMarkup() {
         let typed = "lunch at 12?\n\nor 13, tell me"
-        let rendered = HTMLText.render(HTMLText.markup(typed))
+        let rendered = HTMLText.render(RichText(plain: typed).html)
         #expect(Conversation.words(rendered) == Conversation.words(typed))
     }
 
@@ -91,7 +91,7 @@ struct OutboxTests {
 
     @Test("a different message does not match")
     func refusesAnotherMessage() {
-        let rendered = HTMLText.render(HTMLText.markup("lunch at 12?"))
+        let rendered = HTMLText.render(RichText(plain: "lunch at 12?").html)
         #expect(Conversation.words(rendered) != Conversation.words("lunch at 13?"))
     }
 }

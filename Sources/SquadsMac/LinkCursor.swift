@@ -142,24 +142,33 @@ struct LinkCursor: ViewModifier {
         return laidOut(runs, size: size, width: width) { layout, container in
             var found: [NSRect] = []
             for range in ranges(of: runs, where: \.isCode) {
-                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-                layout.enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, onLine, _ in
-                    let part = NSIntersectionRange(glyphs, onLine)
-                    guard part.length > 0 else { return }
-                    let rect = layout.boundingRect(forGlyphRange: part, in: container)
-                    let baseline = line.minY + layout.location(forGlyphAt: part.location).y
-                    // The last character's kerning is already the right padding.
-                    let ends = NSMaxRange(part) == NSMaxRange(glyphs)
-                    found.append(NSRect(
-                        x: rect.minX - Inline.codePadding,
-                        y: baseline - font.ascender - 0.5,
-                        width: rect.width + Inline.codePadding * (ends ? 1 : 2),
-                        height: font.ascender - font.descender + 1
-                    ))
-                }
+                found += codeBoxes(range, font: font, in: layout, container)
             }
             return found
         }
+    }
+
+    /// The boxes of one run of code already laid out, here or in the message box.
+    static func codeBoxes(
+        _ range: NSRange, font: NSFont, in layout: NSLayoutManager, _ container: NSTextContainer
+    ) -> [NSRect] {
+        var found: [NSRect] = []
+        let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, onLine, _ in
+            let part = NSIntersectionRange(glyphs, onLine)
+            guard part.length > 0 else { return }
+            let rect = layout.boundingRect(forGlyphRange: part, in: container)
+            let baseline = line.minY + layout.location(forGlyphAt: part.location).y
+            // The last character's kerning is already the right padding.
+            let ends = NSMaxRange(part) == NSMaxRange(glyphs)
+            found.append(NSRect(
+                x: rect.minX - Inline.codePadding,
+                y: baseline - font.ascender - 0.5,
+                width: rect.width + Inline.codePadding * (ends ? 1 : 2),
+                height: font.ascender - font.descender + 1
+            ))
+        }
+        return found
     }
 
     private static func laidOut(

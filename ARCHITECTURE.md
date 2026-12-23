@@ -13,7 +13,7 @@ The app looks for `squads-cli` in this order:
 3. `~/.local/bin/squads-cli`
 
 `build.sh` embeds whatever `$SQUADS_CLI_BIN` points at, falling back to
-`~/.local/bin/squads-cli`. It refuses to embed a build older than 0.7.13 or
+`~/.local/bin/squads-cli`. It refuses to embed a build older than 0.8.0 or
 without the `watch` flags the app depends on. To run a branch build straight
 from the source tree:
 
@@ -34,6 +34,7 @@ One long-lived process and a handful of short ones.
 | Chat list | `chats list --format json`, at launch and on ⌘R |
 | A conversation | `chats messages <id> --format json --limit 60`, when you open a chat |
 | Sending | `chats send <id> --stdin --html`, once per message |
+| Editing | `chats edit <id> <message-id> --stdin --html`, when you save an edit |
 | An inline image | `chats download-image <url> --output <file>`, once per picture |
 | An attachment | `chats download-file <chat> <file> --output <path>`, when you click one |
 | Reacting | `chats react <chat> <key> --message-id <id>`, with `--remove` to take one back |

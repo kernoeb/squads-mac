@@ -19,7 +19,7 @@
 
 ## Features
 
-- **Chats**: read, send, reply and react, with new messages arriving live, banners and a dock badge
+- **Chats**: read, send, edit, reply and react, with bold, lists, links and code; new messages arrive live, with banners and a dock badge
 - **Channels**: read the channels of every team you belong to
 - **Calendar**: your week, with a banner 5 minutes before a meeting
 - **Mail**: your Outlook inbox, split into Focused and Other, with remote images blocked until you ask
@@ -50,7 +50,7 @@ launch, the window shows a code to enter at Microsoft's sign-in page.
 ## Build from source
 
 You need Swift 6 (Xcode 16 or later) and
-[`squads-cli`](https://github.com/aymericcousaert/squads-cli) 0.7.15 or later in
+[`squads-cli`](https://github.com/aymericcousaert/squads-cli) 0.8.0 or later in
 `~/.local/bin`, or named by `$SQUADS_CLI_BIN`.
 
 ```sh

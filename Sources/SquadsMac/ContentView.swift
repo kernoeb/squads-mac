@@ -603,6 +603,7 @@ private struct MessageColumn: View {
             openEmail: { file in Task { await model.openEmail(file) } },
             react: { key in Task { await model.react(to: message.id, key: key) } },
             reply: { model.reply(to: message.id) },
+            edit: { model.edit(message.id) },
             remove: { Task { await model.remove(message.id) } }
         )
         .equatable()
@@ -838,6 +839,7 @@ private struct MessageView: View, Equatable {
     let openEmail: (Attachment) -> Void
     let react: (String) -> Void
     let reply: () -> Void
+    let edit: () -> Void
     let remove: () -> Void
 
     @State private var hovered = false
@@ -860,7 +862,7 @@ private struct MessageView: View, Equatable {
             gutter
             VStack(alignment: .leading, spacing: 3) {
                 if heads { name }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: BlockMetrics.gap) {
                     ForEach(message.blocks) { block in
                         BlockView(block: block, theme: theme, album: album)
                     }
@@ -968,6 +970,13 @@ private struct MessageView: View, Equatable {
                         picking = false
                         react(key)
                     }
+                }
+                if message.editable != nil {
+                    Button(action: edit) {
+                        chip("pencil")
+                    }
+                    .buttonStyle(.plain)
+                    .help("Edit")
                 }
                 // Only your own. Teams refuses anyone else's, and a button that
                 // always answers no is worse than no button.
@@ -1286,6 +1295,29 @@ struct Face: View {
     }
 }
 
+/// The measures of a message's blocks, shared by the rows and the message box, so
+/// what you type sits where it will once it is sent.
+enum BlockMetrics {
+    static let size: CGFloat = 13.5
+    /// Between two blocks, and between the lines of one.
+    static let gap: CGFloat = 4
+    static let leading: CGFloat = 2
+    /// One line of text. A blank line is as tall, because in the box the caret
+    /// stands on it.
+    static let line: CGFloat = 16
+    static let corner: CGFloat = 8
+    static let code = CGSize(width: 10, height: 7)
+    static let card = CGSize(width: 12, height: 9)
+    static let dot: CGFloat = 4
+    /// From the bottom of the dot down to the baseline.
+    static let dotLift: CGFloat = 3
+    static let dotGap: CGFloat = 9
+    static let number: CGFloat = 18
+    static let numberGap: CGFloat = 6
+    /// How far a list inside a list is set in.
+    static let nested: CGFloat = 18
+}
+
 struct BlockView: View {
     let block: HTMLBlock
     let theme: Theme
@@ -1299,30 +1331,32 @@ struct BlockView: View {
             line(runs)
 
         case .bullet(let runs):
-            HStack(alignment: .firstTextBaseline, spacing: 9) {
+            HStack(alignment: .firstTextBaseline, spacing: BlockMetrics.dotGap) {
                 Circle()
                     .fill(theme.accent.opacity(0.55))
-                    .frame(width: 4, height: 4)
-                    .offset(y: -3)
+                    .frame(width: BlockMetrics.dot, height: BlockMetrics.dot)
+                    .offset(y: -BlockMetrics.dotLift)
                 line(runs)
             }
+            .padding(.leading, CGFloat(block.level) * BlockMetrics.nested)
 
         case .numbered(let number, let runs):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: BlockMetrics.numberGap) {
                 Text(number.map { "\($0)." } ?? "")
                     .font(.system(size: Self.size).monospacedDigit())
                     .foregroundStyle(theme.dim)
-                    .frame(minWidth: 18, alignment: .trailing)
+                    .frame(minWidth: BlockMetrics.number, alignment: .trailing)
                 line(runs)
             }
+            .padding(.leading, CGFloat(block.level) * BlockMetrics.nested)
 
         case .code(let source):
             Text(source)
                 .font(.system(size: Inline.codeSize, design: .monospaced))
                 .foregroundStyle(theme.text)
-                .lineSpacing(2)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .lineSpacing(BlockMetrics.leading)
+                .padding(.horizontal, BlockMetrics.code.width)
+                .padding(.vertical, BlockMetrics.code.height)
                 .background(theme.dim.opacity(0.10), in: Self.box)
                 .overlay(Self.box.strokeBorder(theme.dim.opacity(0.25)))
 
@@ -1330,7 +1364,7 @@ struct BlockView: View {
             TableView(rows: rows, theme: theme, album: album)
 
         case .gap:
-            Color.clear.frame(width: 1, height: 6)
+            Color.clear.frame(width: 1, height: BlockMetrics.line)
 
         case .quote(let author, let quoted):
             HStack(alignment: .top, spacing: 9) {
@@ -1356,13 +1390,13 @@ struct BlockView: View {
             .padding(.bottom, 2)
 
         case .card(let inner):
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: BlockMetrics.gap) {
                 ForEach(inner) { block in
                     BlockView(block: block, theme: theme, album: album)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.horizontal, BlockMetrics.card.width)
+            .padding(.vertical, BlockMetrics.card.height)
             .background(theme.rule.opacity(0.35), in: Self.box)
             .overlay(Self.box.strokeBorder(theme.rule))
 
@@ -1385,13 +1419,15 @@ struct BlockView: View {
         styled(runs)
             .font(.system(size: Self.size))
             .foregroundStyle(theme.text)
-            .lineSpacing(2)
+            .lineSpacing(BlockMetrics.leading)
             .codeBoxes(runs, size: Self.size, theme: theme)
+            // Code alone is a shorter line. Its baseline stays where a word's is.
+            .frame(minHeight: runs.contains(where: \.isCode) ? BlockMetrics.line : nil, alignment: .bottom)
             .linkCursor(runs, size: Self.size)
     }
 
-    private static let size: CGFloat = 13.5
-    private static let box = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    private static let size = BlockMetrics.size
+    private static let box = RoundedRectangle(cornerRadius: BlockMetrics.corner, style: .continuous)
 }
 
 extension Inline {
@@ -1424,6 +1460,8 @@ extension Inline {
                 size: tint.points(base: 13.5), weight: tint.bold ? .semibold : .regular
             ))
             if tint.italic { text = text.italic() }
+            if tint.underline { text = text.underline() }
+            if tint.strike { text = text.strikethrough() }
             if let color = tint.color.flatMap(theme.legible) { text = text.foregroundColor(color) }
             return text
         }
@@ -1679,7 +1717,7 @@ private struct PendingView: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(theme.mark(for: key))
                 }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: BlockMetrics.gap) {
                     ForEach(entry.blocks) { block in
                         BlockView(block: block, theme: theme, album: album)
                     }

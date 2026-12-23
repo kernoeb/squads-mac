@@ -11,9 +11,11 @@ struct Message: Identifiable, Equatable {
     var mine: Bool
     /// Documents shared with the message. They live beside the text, not in it.
     var files: [Attachment] = []
-    /// Rewritten by a `message_update`, which carries plain text rather than
-    /// the HTML the same message was fetched with.
+    /// Rewritten since it was sent, here or on another device.
     var edited = false
+    /// The HTML the box opens when you edit it. Nil when it cannot be edited:
+    /// someone else's, no words, or a clip the CLI refuses to lose.
+    var editable: String?
     /// Who reacted and with what, in the order Teams groups them.
     var reactions: [Reaction] = []
     /// In a channel, the post this message belongs to: its own id for the post
@@ -29,6 +31,7 @@ struct Message: Identifiable, Equatable {
             && lhs.mine == rhs.mine
             && lhs.at == rhs.at
             && lhs.edited == rhs.edited
+            && lhs.editable == rhs.editable
             && lhs.files == rhs.files
             && lhs.reactions == rhs.reactions
             && lhs.blocks == rhs.blocks
@@ -159,6 +162,8 @@ struct Pending: Identifiable, Equatable {
     /// fails while you are reading somewhere else is still there to retry.
     var chat: Chat.ID = ""
     var text: String
+    /// The same with its formatting. Empty for plain words.
+    var html = ""
     var at: Date
     /// Why it did not go out. Nil while it is on its way.
     var failure: String?
@@ -166,7 +171,7 @@ struct Pending: Identifiable, Equatable {
     /// model so a retry sends the same reply, not a loose message.
     var replyTo: Message.ID?
 
-    var blocks: [HTMLBlock] { HTMLText.plain(text) }
+    var blocks: [HTMLBlock] { html.isEmpty ? HTMLText.plain(text) : HTMLText.render(html) }
 }
 
 /// The message the next send will answer.
@@ -175,6 +180,21 @@ struct ReplyTarget: Identifiable, Equatable {
     let author: String
     /// The first line or so of what they wrote, for the bar above the box.
     let preview: String
+}
+
+/// The message of yours the box is rewriting.
+struct EditTarget: Identifiable, Equatable {
+    let id: Message.ID
+    let preview: String
+    /// What the box starts with.
+    var text: RichText
+}
+
+/// An edit Teams did not take, with the words that were typed.
+struct FailedEdit: Equatable {
+    let chat: Chat.ID
+    let target: EditTarget
+    let reason: String
 }
 
 /// One row of `squads-cli chats messages`. Teams puts HTML in `content`.
@@ -186,6 +206,8 @@ struct FetchedMessage: Decodable {
     let composeTime: String?
     let originalArrivalTime: String?
     let properties: Properties?
+    /// `RichText/Html` or `Text` for something a person typed.
+    var messageType: String? = nil
     /// Ends with `;messageid=<post>` in a channel, which is how a reply names
     /// the post it answers.
     var conversationLink: String? = nil
@@ -201,18 +223,25 @@ struct FetchedMessage: Decodable {
         /// take a deleted message out of the thread: it leaves it there with no
         /// content and stamps this. Absent or zero on one that is still there.
         let deletetime: Int64?
+        /// When it was last edited, the same way.
+        let edittime: Int64?
 
-        private enum Key: String, CodingKey { case files, emotions, deletetime }
+        private enum Key: String, CodingKey { case files, emotions, deletetime, edittime }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Key.self)
             files = try c.decodeIfPresent([File].self, forKey: .files)
             emotions = try c.decodeIfPresent([Emotion].self, forKey: .emotions)
-            // A number here, but not worth failing a whole fetch over: a thread
-            // that will not decode is a chat that will not open.
-            let number = (try? c.decodeIfPresent(Int64.self, forKey: .deletetime)) ?? nil
-            let text = (try? c.decodeIfPresent(String.self, forKey: .deletetime)) ?? nil
-            deletetime = number ?? text.flatMap { Int64($0) }
+            deletetime = Self.stamp(.deletetime, in: c)
+            edittime = Self.stamp(.edittime, in: c)
+        }
+
+        /// A number here, but not worth failing a whole fetch over: a thread
+        /// that will not decode is a chat that will not open.
+        private static func stamp(_ key: Key, in c: KeyedDecodingContainer<Key>) -> Int64? {
+            let number = (try? c.decodeIfPresent(Int64.self, forKey: key)) ?? nil
+            let text = (try? c.decodeIfPresent(String.self, forKey: key)) ?? nil
+            return number ?? text.flatMap { Int64($0) }
         }
     }
 
@@ -292,7 +321,7 @@ final class Conversation: ObservableObject {
 
     /// Unsent text per chat. Kept here rather than in the composer, which goes
     /// away while the calendar is on screen.
-    var drafts: [Chat.ID: String] = [:]
+    var drafts: [Chat.ID: RichText] = [:]
 
     /// The newest message of yours the other person has read, as a message id.
     /// Zero when nobody has read anything, when the chat is not a direct one,
@@ -302,6 +331,12 @@ final class Conversation: ObservableObject {
     /// What the next message answers, and what the composer draws above
     /// itself. Nil for an ordinary message.
     @Published private(set) var replying: ReplyTarget?
+
+    /// The message the box is rewriting. Never set along with `replying`.
+    @Published private(set) var editing: EditTarget?
+
+    /// The last edit that failed, kept so its words can be tried again.
+    @Published private(set) var failedEdit: FailedEdit?
 
     /// Whether the chat on screen has exactly one other person in it. A group
     /// has a marker per member, and one of them being ahead is not "read".
@@ -356,6 +391,7 @@ final class Conversation: ObservableObject {
         typing = nil
         readUpTo = 0
         replying = nil
+        editing = nil
         // Painted at once from what was read before. The fetch below corrects it.
         show(cache[chat] ?? [])
         Timing.note(
@@ -641,7 +677,8 @@ final class Conversation: ObservableObject {
             at: post.at,
             blocks: blocks(of: post),
             mine: mine,
-            files: post.files
+            files: post.files,
+            editable: mine && RichText.editable(post.html) ? post.html : nil
         )])
     }
 
@@ -657,6 +694,7 @@ final class Conversation: ObservableObject {
     /// Takes a message off screen, wherever the news came from. Nothing to do
     /// when it was never there: your own delete has already removed it.
     private func drop(_ id: Message.ID) {
+        forgetEdit(of: id)
         guard let at = messages.firstIndex(where: { $0.id == id }) else { return }
         messages.remove(at: at)
         if let chat { keep(messages, for: chat) }
@@ -688,10 +726,14 @@ final class Conversation: ObservableObject {
         if rewrites(post.text, of: message) {
             next.blocks = blocks
             next.edited = true
-        } else if !pictures.isEmpty, pictures != HTMLBlock.pictures(in: message.blocks) {
+        } else if !post.html.isEmpty, pictures.count >= HTMLBlock.pictures(in: message.blocks).count {
+            // The same words in bold, or a picture that has finished uploading.
             next.blocks = blocks
         }
         if !post.files.isEmpty { next.files = post.files }
+        if message.mine, next.blocks != message.blocks {
+            next.editable = RichText.editable(post.html) ? post.html : nil
+        }
         return next
     }
 
@@ -824,6 +866,7 @@ final class Conversation: ObservableObject {
         guard let chat, Self.deletable(id, in: messages) else { return }
         guard let at = messages.firstIndex(where: { $0.id == id }) else { return }
         let gone = messages.remove(at: at)
+        forgetEdit(of: id)
         keep(messages, for: chat)
         do {
             _ = try await CLI.run(["chats", "delete", chat, id])
@@ -964,6 +1007,7 @@ final class Conversation: ObservableObject {
     /// goes out, or until you take it back.
     func reply(to id: Message.ID) {
         guard let message = messages.first(where: { $0.id == id }) else { return }
+        editing = nil
         replying = ReplyTarget(
             id: id,
             author: message.mine ? myName : message.author,
@@ -971,8 +1015,116 @@ final class Conversation: ObservableObject {
         )
     }
 
-    func cancelReply() {
+    /// Escape, or the cross on the bar: the box goes back to a new message.
+    func cancel() {
         replying = nil
+        editing = nil
+    }
+
+    /// Puts one of your messages in the box to be rewritten.
+    func edit(_ id: Message.ID) {
+        guard !threaded, let message = messages.first(where: { $0.id == id }),
+              let html = message.editable
+        else { return }
+        replying = nil
+        editing = EditTarget(id: id, preview: Self.preview(of: message), text: RichText(html: html))
+    }
+
+    /// The up arrow in an empty box. False when there is nothing to edit.
+    func editLast() -> Bool {
+        // One still on its way has no id yet, and the message before it is not
+        // the one you mean.
+        guard editing == nil, replying == nil, !pending.contains(where: { $0.failure == nil }),
+              let id = Self.lastEditable(in: messages)
+        else { return false }
+        edit(id)
+        return true
+    }
+
+    nonisolated static func lastEditable(in messages: [Message]) -> Message.ID? {
+        messages.last { $0.editable != nil }?.id
+    }
+
+    /// Holds a half-written edit while the composer is off screen.
+    func holdEdit(_ typed: RichText) {
+        editing?.text = typed
+    }
+
+    func retryEdit() {
+        guard let failed = failedEdit, failed.chat == chat else { return }
+        failedEdit = nil
+        replying = nil
+        editing = failed.target
+    }
+
+    func dismissFailedEdit() {
+        failedEdit = nil
+    }
+
+    /// A deleted message has nothing left to edit, or to try again.
+    private func forgetEdit(of id: Message.ID) {
+        if editing?.id == id { editing = nil }
+        if failedEdit?.target.id == id { failedEdit = nil }
+    }
+
+    /// Saves the edit in the box. The row changes at once and Teams is told
+    /// afterwards; one it refused goes back to what it said before.
+    func saveEdit(_ typed: RichText) async {
+        let html = typed.html
+        guard !html.isEmpty, let chat, var target = editing else { return }
+        editing = nil
+        // These words replace the ones that failed.
+        if failedEdit?.target.id == target.id { failedEdit = nil }
+        // A long edit can outlive its row: a refetch only goes back so far.
+        var row: (before: Message, after: Message)?
+        if let at = messages.firstIndex(where: { $0.id == target.id }) {
+            let before = messages[at]
+            // Compared as the box writes it: Teams words the same thing another way.
+            guard html != before.editable.map({ RichText(html: $0).html }) else { return }
+            let after = Self.rewritten(before, as: html)
+            messages[at] = after
+            keep(messages, for: chat)
+            row = (before, after)
+        }
+        do {
+            _ = try await CLI.run(
+                ["chats", "edit", chat, target.id, "--stdin", "--html"], input: html
+            )
+        } catch {
+            if let row { restore(row.before, over: row.after, in: chat) }
+            target.text = typed
+            failedEdit = FailedEdit(chat: chat, target: target, reason: error.localizedDescription)
+            return
+        }
+        // Only the fetched copy has the mentions and pictures as Teams stored them.
+        guard chat == self.chat else { return }
+        await reload()
+    }
+
+    /// Takes back the words of an edit, unless something newer replaced them.
+    private func restore(_ before: Message, over after: Message, in chat: Chat.ID) {
+        guard var shown = chat == self.chat ? messages : cache[chat],
+              let at = shown.firstIndex(where: { $0.id == before.id }),
+              shown[at].blocks == after.blocks
+        else { return }
+        shown[at].blocks = before.blocks
+        shown[at].edited = before.edited
+        shown[at].editable = before.editable
+        if chat == self.chat { messages = shown }
+        cache[chat] = shown
+    }
+
+    /// A message with new words, and its quote and pictures where the CLI
+    /// leaves them: each on the side of the text it was on.
+    nonisolated static func rewritten(_ message: Message, as html: String) -> Message {
+        let kept = message.blocks.filter { $0.isKeptByEdit }
+        let before = message.blocks.prefix { $0.isKeptByEdit }.count
+        let blocks = kept[..<before] + HTMLText.render(html) + kept[before...]
+        var next = message
+        next.blocks = HTMLText.numbered(Array(blocks))
+        next.edited = true
+        next.editable = html
+        return next
     }
 
     /// One line of a message, for the bar above the box. Long enough to know
@@ -1010,10 +1162,10 @@ final class Conversation: ObservableObject {
 
     /// Puts the message on screen, then sends it. The window never waits on the
     /// network to show what you typed.
-    func send(_ typed: String) async {
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let chat else { return }
-        let entry = Pending(chat: chat, text: text, at: Date(), replyTo: replying?.id)
+    func send(_ typed: RichText) async {
+        let html = typed.html
+        guard !html.isEmpty, let chat else { return }
+        let entry = Pending(chat: chat, text: typed.plain, html: html, at: Date(), replyTo: replying?.id)
         replying = nil
         outbox.append(entry)
         onSend?(chat)
@@ -1036,7 +1188,7 @@ final class Conversation: ObservableObject {
     private func deliver(_ id: Pending.ID) async {
         guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
         let chat = outbox[at].chat
-        let body = HTMLText.markup(outbox[at].text)
+        let body = outbox[at].html
         let answering = outbox[at].replyTo
         do {
             // `--html` because the CLI's own escaping puts every line in one
@@ -1083,7 +1235,7 @@ final class Conversation: ObservableObject {
                     && message.at >= entry.at.addingTimeInterval(-Self.slack)
                     // Its own words only: a reply's HTML opens with the
                     // message it answers, and the copy on screen never held it.
-                    && Self.words(Self.ownWords(message.blocks)) == Self.words(entry.text)
+                    && Self.words(Self.ownWords(message.blocks)) == Self.words(Self.ownWords(entry.blocks))
             }) else { continue }
             taken.insert(match.id)
             done.insert(entry.id)
@@ -1134,14 +1286,18 @@ final class Conversation: ObservableObject {
         // Older CLI builds leave `composeTime` null, and the id carries the same
         // millisecond, so a row without either is the only one left guessing.
         let when = raw.composeTime ?? raw.originalArrivalTime ?? ""
+        let mine = raw.from != nil && raw.from == me
+        let typed = ["RichText/Html", "Text"].contains(raw.messageType ?? "Text")
         return Message(
             id: raw.id,
             author: raw.imDisplayName ?? "",
             authorMRI: raw.from ?? "",
             at: Timestamp.parse(when) ?? Timestamp.inMessageID(raw.id) ?? Date(),
             blocks: HTMLText.render(raw.content ?? ""),
-            mine: raw.from != nil && raw.from == me,
+            mine: mine,
             files: (raw.properties?.files ?? []).compactMap(Attachment.init),
+            edited: (raw.properties?.edittime ?? 0) > 0,
+            editable: mine && typed && RichText.editable(raw.content ?? "") ? raw.content : nil,
             reactions: Reaction.from(raw.properties?.emotions, me: me),
             thread: raw.thread
         )

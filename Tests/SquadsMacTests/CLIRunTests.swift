@@ -86,6 +86,103 @@ struct CLIRunTests {
         #expect(started.duration(to: .now) < .seconds(2))
     }
 
+    /// A chat holding one message of yours. The stand-in CLI answers every fetch
+    /// with nothing, so what is on screen is what the window put there.
+    @MainActor
+    private func conversation(_ id: Message.ID) async -> Conversation {
+        let model = Conversation()
+        model.me = "me"
+        model.cache["19:kettle@thread.v2"] = [Message(
+            id: id, author: "Ada", authorMRI: "me", at: Date(),
+            blocks: HTMLText.plain("old words"), mine: true, editable: "<p>old words</p>"
+        )]
+        await model.open("19:kettle@thread.v2")
+        return model
+    }
+
+    @Test("an edit is handed to the CLI on stdin")
+    @MainActor
+    func savesAnEdit() async throws {
+        let said = URL.temporaryDirectory.appending(path: "edit-\(UUID().uuidString)")
+        pointAt(try standIn("""
+        #!/bin/sh
+        [ "$2" = edit ] || { echo '[]'; exit 0; }
+        { echo "$@"; cat; } > "\(said.path)"
+        """))
+        let model = await conversation("1893537901424")
+        #expect(model.editLast())
+        #expect(model.editing?.text.plain == "old words")
+        await model.saveEdit(RichText(plain: "new\nwords"))
+        #expect(model.editing == nil)
+        #expect(model.failedEdit == nil)
+        #expect(model.messages.map(\.editable) == ["<p>new<br />words</p>"])
+        #expect(try String(contentsOf: said, encoding: .utf8)
+            == "chats edit 19:kettle@thread.v2 1893537901424 --stdin --html\n<p>new<br />words</p>")
+    }
+
+    @Test("a refused edit puts the old words back and keeps the new ones")
+    @MainActor
+    func refusedEdit() async throws {
+        pointAt(try standIn("""
+        #!/bin/sh
+        [ "$2" = edit ] || { echo '[]'; exit 0; }
+        cat > /dev/null; echo 'Cannot edit a deleted message' 1>&2; exit 1
+        """))
+        let model = await conversation("1893537901424")
+        #expect(model.editLast())
+        await model.saveEdit(RichText(plain: "new words"))
+        #expect(model.messages.map(\.editable) == ["<p>old words</p>"])
+        #expect(model.messages.map(\.edited) == [false])
+        #expect(model.failedEdit?.reason == "Cannot edit a deleted message")
+        model.retryEdit()
+        #expect(model.editing?.text.plain == "new words")
+        #expect(model.failedEdit == nil)
+    }
+
+    @Test("a later edit that is saved takes the failure away")
+    @MainActor
+    func savedAfterRefusal() async throws {
+        pointAt(try standIn("""
+        #!/bin/sh
+        [ "$2" = edit ] || { echo '[]'; exit 0; }
+        grep -q bad && { echo 'No' 1>&2; exit 1; }
+        exit 0
+        """))
+        let model = await conversation("1893537901424")
+        #expect(model.editLast())
+        await model.saveEdit(RichText(plain: "bad words"))
+        #expect(model.failedEdit != nil)
+        #expect(model.editLast())
+        await model.saveEdit(RichText(plain: "good words"))
+        #expect(model.failedEdit == nil)
+    }
+
+    @Test("an edit is sent even when its message has left the screen")
+    @MainActor
+    func savesAnEditOffScreen() async throws {
+        let said = URL.temporaryDirectory.appending(path: "edit-\(UUID().uuidString)")
+        // The fetch behind the cached page no longer reaches back to the message.
+        pointAt(try standIn("""
+        #!/bin/sh
+        [ "$2" = edit ] && { cat > "\(said.path)"; exit 0; }
+        case "$*" in *messages*) ;; *) echo '[]'; exit 0 ;; esac
+        echo '[{"id":"1893537999999","from":"8:other","content":"<p>later</p>","composeTime":"2030-01-02T00:00:00.000Z"}]'
+        """))
+        let model = Conversation()
+        model.me = "me"
+        model.cache["19:kettle@thread.v2"] = [Message(
+            id: "1893537901424", author: "Ada", authorMRI: "me", at: Date(timeIntervalSince1970: 1),
+            blocks: HTMLText.plain("old words"), mine: true, editable: "<p>old words</p>"
+        )]
+        async let opened: Void = model.open("19:kettle@thread.v2")
+        while model.chat == nil { await Task.yield() }
+        #expect(model.editLast())
+        await opened
+        #expect(model.messages.map(\.id) == ["1893537999999"])
+        await model.saveEdit(RichText(plain: "new words"))
+        #expect((try? String(contentsOf: said, encoding: .utf8)) == "<p>new words</p>")
+    }
+
     /// An executable script standing in for the CLI.
     private func standIn(_ body: String) throws -> String {
         let path = URL.temporaryDirectory.appending(path: "cli-\(UUID().uuidString).sh")
