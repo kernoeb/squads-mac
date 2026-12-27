@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="SquadsMac icon">
+</p>
+
 <h1 align="center">SquadsMac</h1>
 
 <p align="center">
@@ -7,10 +11,10 @@
 
 <p align="center">
   <a href="https://github.com/kernoeb/squads-mac/actions/workflows/build.yml"><img src="https://github.com/kernoeb/squads-mac/actions/workflows/build.yml/badge.svg" alt="Build"></a>
-  <a href="https://github.com/kernoeb/squads-mac/releases/latest"><img src="https://img.shields.io/github/v/release/kernoeb/squads-mac" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14 or later">
-  <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="MIT licence"></a>
+  <a href="https://github.com/kernoeb/squads-mac/releases/latest"><img src="https://badgen.net/github/release/kernoeb/squads-mac/stable?label=release" alt="Latest release"></a>
+  <img src="https://badgen.net/badge/macOS/14%2B/black?icon=apple" alt="macOS 14 or later">
+  <img src="https://badgen.net/badge/Swift/6/F05138?icon=swift" alt="Swift 6">
+  <a href="LICENSE"><img src="https://badgen.net/badge/licence/MIT/blue" alt="MIT licence"></a>
 </p>
 
 <p align="center">
