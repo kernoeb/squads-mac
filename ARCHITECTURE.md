@@ -13,7 +13,7 @@ The app looks for `squads-cli` in this order:
 3. `~/.local/bin/squads-cli`
 
 `build.sh` embeds whatever `$SQUADS_CLI_BIN` points at, falling back to
-`~/.local/bin/squads-cli`. It refuses to embed a build older than 0.8.0 or
+`~/.local/bin/squads-cli`. It refuses to embed a build older than 0.9.0 or
 without the `watch` flags the app depends on. To run a branch build straight
 from the source tree:
 

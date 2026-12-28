@@ -54,7 +54,7 @@ launch, the window shows a code to enter at Microsoft's sign-in page.
 ## Build from source
 
 You need Swift 6 (Xcode 16 or later) and
-[`squads-cli`](https://github.com/aymericcousaert/squads-cli) 0.8.0 or later in
+[`squads-cli`](https://github.com/aymericcousaert/squads-cli) 0.9.0 or later in
 `~/.local/bin`, or named by `$SQUADS_CLI_BIN`.
 
 ```sh

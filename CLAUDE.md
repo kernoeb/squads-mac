@@ -16,7 +16,8 @@ older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events`,
 `--include-self` and `--report-activity` flags the app depends on, without
 `chats reply --image` or `chats edit --remove-images`, or one
-older than squads-cli 0.8.0, which added `chats edit`. 0.7.15 is where
+older than squads-cli 0.9.0, which places images in the text and sends files
+over 4 MB. 0.8.0 added `chats edit`. 0.7.15 is where
 `chats download-file` redeems a share link you have never opened. 0.7.14 is where the watch stream stopped dropping pictures
 and files sent with no text, and gained `files` and `deleted`. 0.7.13 is where
 `mail list --focus` splits the inbox into Focused and Other. 0.7.11 reconnects a push socket that died while

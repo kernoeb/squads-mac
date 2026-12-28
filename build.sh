@@ -53,9 +53,9 @@ if [ -x "$CLI" ]; then
     # reconnects a socket that died while the Mac slept, 0.7.13 splits the
     # inbox into Focused and Other with `mail list --focus`, 0.7.14
     # streams pictures and files sent with no text, 0.7.15 downloads a
-    # shared file whose link you have not opened yet, and 0.8.0 has
-    # `chats edit`.
-    NEED=0.8.0
+    # shared file whose link you have not opened yet, 0.8.0 has `chats edit`,
+    # and 0.9.0 puts images where the text names them and sends files over 4 MB.
+    NEED=0.9.0
     HAVE="$("$CLI" --version 2>/dev/null | awk '{print $2}')"
     if [ "$(printf '%s\n%s\n' "$NEED" "$HAVE" | sort -V | head -1)" != "$NEED" ]; then
         echo "error: $CLI is $HAVE — the window needs $NEED or later" >&2
