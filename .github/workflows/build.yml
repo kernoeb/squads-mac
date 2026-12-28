@@ -27,7 +27,7 @@ env:
 
 jobs:
   macos:
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.version.outputs.tag }}
