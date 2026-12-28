@@ -66,6 +66,23 @@ struct EditTests {
         #expect(after.editable == "<p>new<br /><br /><b>words</b></p>")
     }
 
+    @Test("an image stays between the words it was sent between")
+    func keepsPicturePlace() {
+        let html = "<p>before</p><p>\(Self.picture)</p><p>after</p>"
+        let box = RichText(html: html)
+        #expect(box.html == html)
+        #expect(box.sentPictures == [Self.picture])
+        let edited = html.replacingOccurrences(of: "after", with: "later")
+        #expect(Conversation.rewritten(message(html), as: edited).blocks == HTMLText.render(edited))
+    }
+
+    @Test("an image taken out of the box leaves the row, and the quote stays")
+    func removesPicture() {
+        let before = message(Self.quote + "<p>old</p><p>\(Self.picture)</p>")
+        #expect(Conversation.rewritten(before, as: "<p>old</p>", removing: true).blocks
+            == HTMLText.render(Self.quote + "<p>old</p>"))
+    }
+
     @Test("a quote you typed is a card, even when it opens in bold")
     func rewritesATypedQuote() {
         let html = "<blockquote><p><b>Title</b></p><p>said</p></blockquote>"

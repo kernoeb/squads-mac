@@ -67,11 +67,46 @@ struct RichStyle {
                 guard let raw else { return }
                 let label = string.attribute(.richLabel, at: range.location, effectiveRange: nil) as? String ?? ""
                 kept.append((range, [.richRaw: raw, .richLabel: label, .attachment: chip(label)]))
+                if let picture = string.attribute(.richPicture, at: range.location, effectiveRange: nil) as? OutgoingPicture {
+                    kept[kept.count - 1].1[.richPicture] = picture
+                    kept[kept.count - 1].1[.attachment] = drawn(picture.image)
+                } else if let raw = raw as? String, RichText.isPicture(raw), let image = Self.shown(raw) {
+                    kept[kept.count - 1].1[.attachment] = drawn(image)
+                }
             }
             string.setAttributes(attributes(format, block), range: run)
             for (range, attributes) in kept { string.addAttributes(attributes, range: range) }
             at = NSMaxRange(run)
         }
+    }
+
+    /// Small enough to leave room for the words around it.
+    private static let picture = CGSize(width: 260, height: 130)
+
+    /// An image of a sent message, if the row above has fetched it.
+    private static func shown(_ raw: String) -> NSImage? {
+        guard let picture = HTMLBlock.pictures(in: HTMLText.render(raw)).first,
+              case .ready(let image) = Pictures.shared.slot(of: picture).state
+        else { return nil }
+        return image
+    }
+
+    private func drawn(_ image: NSImage) -> NSTextAttachment {
+        let size = Zoom.fitted(image.size, in: Self.picture)
+        let edge = NSColor(theme.rule)
+        let attachment = NSTextAttachment()
+        attachment.image = NSImage(size: size, flipped: false) { rect in
+            let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+            NSGraphicsContext.saveGraphicsState()
+            shape.addClip()
+            image.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            edge.setStroke()
+            shape.stroke()
+            return true
+        }
+        attachment.bounds = NSRect(x: 0, y: -4, width: size.width, height: size.height)
+        return attachment
     }
 
     /// Stands for something the box cannot edit, a table say.
@@ -212,6 +247,17 @@ final class RichState: ObservableObject {
 final class RichTextView: NSTextView {
     /// ⌘Return, which sends from anywhere.
     var submit: (() -> Void)?
+    /// Off for an edit, which cannot add an image or a file.
+    var takesFiles = false
+    /// Handed the files that are not images: they go beside the words.
+    var attach: (([URL]) -> Void)?
+    /// The images last copied from here. HTML only carries their names.
+    private var copied: [OutgoingPicture] = []
+    /// Counts the messages the box has held, so an image that was slow to read
+    /// does not land in the next one.
+    private var loads = 0
+    /// Another one in the tests, which must not touch your clipboard.
+    var clipboard = NSPasteboard.general
     private var style = RichStyle(theme: .dark)
     private let state: RichState
     private var format = RichFormat()
@@ -258,6 +304,7 @@ final class RichTextView: NSTextView {
         let next = NSMutableAttributedString(attributedString: content.string)
         style.apply(to: next, in: NSRange(location: 0, length: next.length))
         storage.setAttributedString(next)
+        loads += 1
         tail = content.tail
         // An address still being typed was for the text that is gone.
         linked = nil
@@ -268,6 +315,10 @@ final class RichTextView: NSTextView {
         follow()
         needsDisplay = true
     }
+
+    /// The box is for another chat now. Two empty drafts look the same, so
+    /// nothing is loaded to say so.
+    func moveOn() { loads += 1 }
 
     func restyle(_ theme: Theme) {
         guard style.theme != theme || typingAttributes[.richFormat] == nil else { return }
@@ -838,6 +889,8 @@ final class RichTextView: NSTextView {
         case ([.command, .shift], "x"): toggle(\.strike)
         case (.command, "k"): startLink()
         case (.command, "\r"): submit?()
+        // Before the menu, which may not think an image can be pasted.
+        case (.command, "v") where wantsFiles(of: clipboard): paste(nil)
         default: return super.performKeyEquivalent(with: event)
         }
         return true
@@ -870,10 +923,120 @@ final class RichTextView: NSTextView {
 
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [Self.html, .string] }
 
+    private func takeFiles(from board: NSPasteboard) -> Bool {
+        guard takesFiles else { return false }
+        let sources = OutgoingPicture.sources(on: board)
+        guard !sources.isEmpty else { return false }
+        Task { await add(sources) }
+        return true
+    }
+
+    private func wantsFiles(of board: NSPasteboard) -> Bool {
+        takesFiles && OutgoingPicture.isHeld(by: board)
+    }
+
+    /// How many more images fit. The selected ones are about to be replaced.
+    private var room: Int {
+        let going = RichText(storage.attributedSubstring(from: selectedRange())).pictures.count
+        return max(OutgoingPicture.most - content.pictures.count + going, 0)
+    }
+
+    /// Puts images at the caret, as many as still fit, and hands on the rest.
+    func add(_ sources: [OutgoingPicture.Source]) async {
+        guard takesFiles, !sources.isEmpty else { return }
+        let load = loads
+        // A file can sit on a slow disk.
+        let read = await Task.detached { sources.map { $0.load() } }.value
+        guard load == loads else { return NSSound.beep() }
+        var found: [OutgoingPicture] = []
+        var files: [URL] = []
+        for (source, data) in zip(sources, read) {
+            if let picture = data.flatMap(OutgoingPicture.init(data:)) {
+                found.append(picture)
+            } else if case .file(let url) = source {
+                files.append(url)
+            }
+        }
+        if !files.isEmpty { attach?(files) }
+        let room = room
+        for picture in found.prefix(room) { insert(picture) }
+        if found.count + files.count < sources.count || found.count > room { NSSound.beep() }
+    }
+
+    /// On a line of its own, with the caret under it. In a list it stays in its
+    /// item. Code only sends characters, so there it goes after the box.
+    private func insert(_ picture: OutgoingPicture) {
+        var range = selectedRange()
+        var now = block(at: range.location)
+        if now.isCode {
+            var end = NSMaxRange(paragraph(at: range.location))
+            while end < text.length, block(at: end) == now { end = NSMaxRange(paragraph(at: end)) }
+            if end == text.length {
+                leaveCode()
+                end = text.length
+            }
+            range = NSRange(location: end, length: 0)
+            now = block(at: end)
+        }
+        let piece = NSMutableAttributedString(string: "\u{FFFC}", attributes: [
+            .richRaw: picture.tag, .richLabel: "Image", .richPicture: picture, .richFormat: RichFormat(),
+        ])
+        guard !now.isList else { return insert(piece, at: range) }
+
+        let plain = RichBlock(quote: now.quote)
+        piece.append(NSAttributedString(string: "\n", attributes: [.richFormat: RichFormat()]))
+        piece.addAttribute(.richBlock, value: plain, range: NSRange(location: 0, length: piece.length))
+        if range.location > paragraph(at: range.location).location {
+            piece.insert(NSAttributedString(string: "\n", attributes: [
+                .richFormat: RichFormat(), .richBlock: now,
+            ]), at: 0)
+        }
+        if NSMaxRange(range) == text.length { tail = plain }
+        insert(piece, at: range)
+        scrollRangeToVisible(selectedRange())
+    }
+
+    override func paste(_ sender: Any?) {
+        if !takeFiles(from: clipboard) { super.paste(sender) }
+    }
+
+    /// The view reads no image itself, so Paste would be greyed out.
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), wantsFiles(of: clipboard) { return true }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes + [.fileURL, .png, .tiff]
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        wantsFiles(of: sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        wantsFiles(of: sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        wantsFiles(of: sender.draggingPasteboard) || super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        takeFiles(from: sender.draggingPasteboard) || super.performDragOperation(sender)
+    }
+
     override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         let picked = storage.attributedSubstring(from: selectedRange())
+        // Dragging words comes here too, and must not forget a copied image.
+        let images = RichText(picked).pictures
+        if !images.isEmpty { copied = images }
         switch type {
-        case .html: return board.setString(RichText(picked).html, forType: type)
+        case .html:
+            // The name of an image means nothing outside the box.
+            let html = RichText(picked).html
+                .replacingOccurrences(of: "<img src=\"cid:[^>]*>", with: "", options: .regularExpression)
+            return board.setString(html, forType: type)
         case Self.html:
             // HTML drops the spaces at either end, so they go around it.
             let ends = Self.ends(of: picked.string)
@@ -891,7 +1054,7 @@ final class RichTextView: NSTextView {
         let range = selectedRange()
         if type == Self.html {
             guard block(at: range.location).isCode else {
-                insert(pasted(Self.piece(source), at: range), at: range)
+                insert(pasted(restored(Self.piece(source)), at: range), at: range)
                 return true
             }
             // Code takes the words, not the HTML around them.
@@ -913,6 +1076,30 @@ final class RichTextView: NSTextView {
         }
         insert(NSAttributedString(string: plain, attributes: [.richFormat: pasted]), at: range)
         return true
+    }
+
+    /// The images a copy named, put back. One that is not at hand any more, that
+    /// an edit cannot take or that is one too many is left out.
+    private func restored(_ piece: NSAttributedString) -> NSAttributedString {
+        let next = NSMutableAttributedString(attributedString: piece)
+        var room = takesFiles ? room : 0
+        var gone: [NSRange] = []
+        next.enumerateAttribute(.richRaw, in: NSRange(location: 0, length: next.length)) { raw, run, _ in
+            guard let raw = raw as? String, RichText.isPicture(raw) else { return }
+            guard RichText.isOutgoing(raw) else {
+                // One already sent can move inside its message, not into another.
+                if takesFiles { gone.append(run) }
+                return
+            }
+            guard room > 0, let old = copied.first(where: { $0.tag == raw }),
+                  // Each its own, or two copies would be sent as one.
+                  let picture = OutgoingPicture(data: old.data)
+            else { return gone.append(run) }
+            room -= 1
+            next.addAttributes([.richPicture: picture, .richRaw: picture.tag], range: run)
+        }
+        for run in gone.reversed() { next.deleteCharacters(in: run) }
+        return next
     }
 
     /// The white space at either end. All of it is before when there is nothing else.

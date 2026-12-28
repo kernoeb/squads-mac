@@ -56,8 +56,21 @@ final class Pictures {
     /// Queues the fetch, unless the picture is already here or on its way.
     func want(_ picture: Picture) {
         guard asked.insert(picture.key).inserted else { return }
+        // A message can name an image nobody here is sending.
+        guard picture.outgoing == nil else {
+            slot(of: picture).state = .failed
+            return
+        }
         backlog.add(picture)
         start()
+    }
+
+    /// Shows an image of yours from the bytes in hand.
+    func hold(_ picture: OutgoingPicture) {
+        guard let shown = Picture(src: "cid:\(picture.id.uuidString)", alt: "image", width: nil, height: nil)
+        else { return }
+        asked.insert(shown.key)
+        slot(of: shown).state = .ready(picture.image)
     }
 
     /// Starts as many as the limit allows, in the order they were asked for.

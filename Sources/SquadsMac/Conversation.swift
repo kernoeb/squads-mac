@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 /// One message on screen.
@@ -170,6 +171,12 @@ struct Pending: Identifiable, Equatable {
     /// The message this answers, if any. Kept on the entry rather than on the
     /// model so a retry sends the same reply, not a loose message.
     var replyTo: Message.ID?
+    var pictures: [OutgoingPicture] = []
+    /// Any other file, with its place on this Mac as the source.
+    var files: [Attachment] = []
+    /// Messages that cannot be this one: there before it was sent, or already
+    /// known to be another. Two images in a row have no words to tell them by.
+    var others: Set<Message.ID> = []
 
     var blocks: [HTMLBlock] { html.isEmpty ? HTMLText.plain(text) : HTMLText.render(html) }
 }
@@ -188,6 +195,8 @@ struct EditTarget: Identifiable, Equatable {
     let preview: String
     /// What the box starts with.
     var text: RichText
+    /// The images the message was sent with, to tell which ones were taken out.
+    var pictures: [String] = []
 }
 
 /// An edit Teams did not take, with the words that were typed.
@@ -322,6 +331,12 @@ final class Conversation: ObservableObject {
     /// Unsent text per chat. Kept here rather than in the composer, which goes
     /// away while the calendar is on screen.
     var drafts: [Chat.ID: RichText] = [:]
+
+    /// The files waiting to go with that text. Images are in the text itself.
+    @Published private(set) var attached: [Chat.ID: [Attachment]] = [:]
+
+    /// Files dropped on the conversation, for the box to put at its caret.
+    let dropped = PassthroughSubject<[URL], Never>()
 
     /// The newest message of yours the other person has read, as a message id.
     /// Zero when nobody has read anything, when the chat is not a direct one,
@@ -1027,7 +1042,10 @@ final class Conversation: ObservableObject {
               let html = message.editable
         else { return }
         replying = nil
-        editing = EditTarget(id: id, preview: Self.preview(of: message), text: RichText(html: html))
+        let text = RichText(html: html)
+        editing = EditTarget(
+            id: id, preview: Self.preview(of: message), text: text, pictures: text.sentPictures
+        )
     }
 
     /// The up arrow in an empty box. False when there is nothing to edit.
@@ -1073,6 +1091,8 @@ final class Conversation: ObservableObject {
         let html = typed.html
         guard !html.isEmpty, let chat, var target = editing else { return }
         editing = nil
+        let left = typed.sentPictures
+        let removing = target.pictures.contains { !left.contains($0) }
         // These words replace the ones that failed.
         if failedEdit?.target.id == target.id { failedEdit = nil }
         // A long edit can outlive its row: a refetch only goes back so far.
@@ -1081,14 +1101,16 @@ final class Conversation: ObservableObject {
             let before = messages[at]
             // Compared as the box writes it: Teams words the same thing another way.
             guard html != before.editable.map({ RichText(html: $0).html }) else { return }
-            let after = Self.rewritten(before, as: html)
+            let after = Self.rewritten(before, as: html, removing: removing)
             messages[at] = after
             keep(messages, for: chat)
             row = (before, after)
         }
         do {
             _ = try await CLI.run(
-                ["chats", "edit", chat, target.id, "--stdin", "--html"], input: html
+                ["chats", "edit", chat, target.id, "--stdin", "--html"]
+                    + (removing ? ["--remove-images"] : []),
+                input: html
             )
         } catch {
             if let row { restore(row.before, over: row.after, in: chat) }
@@ -1114,14 +1136,22 @@ final class Conversation: ObservableObject {
         cache[chat] = shown
     }
 
-    /// A message with new words, and its quote and pictures where the CLI
-    /// leaves them: each on the side of the text it was on.
-    nonisolated static func rewritten(_ message: Message, as html: String) -> Message {
-        let kept = message.blocks.filter { $0.isKeptByEdit }
-        let before = message.blocks.prefix { $0.isKeptByEdit }.count
-        let blocks = kept[..<before] + HTMLText.render(html) + kept[before...]
+    /// A message with new words. Its quote, and an image the box could not
+    /// hold, go where the CLI leaves them: on the side of the text they were on.
+    nonisolated static func rewritten(
+        _ message: Message, as html: String, removing: Bool = false
+    ) -> Message {
+        let words = HTMLText.render(html)
+        let placed = HTMLBlock.pictures(in: words)
+        func kept(_ block: HTMLBlock) -> Bool {
+            if case .image(let picture) = block.kind { return !removing && !placed.contains(picture) }
+            return block.isKeptByEdit
+        }
+        let before = message.blocks.prefix { $0.isKeptByEdit }
+        let after = message.blocks.dropFirst(before.count)
+        let blocks = before.filter(kept) + words + after.filter(kept)
         var next = message
-        next.blocks = HTMLText.numbered(Array(blocks))
+        next.blocks = HTMLText.numbered(blocks)
         next.edited = true
         next.editable = html
         return next
@@ -1160,23 +1190,100 @@ final class Conversation: ObservableObject {
         .joined(separator: " ")
     }
 
+    /// An edit cannot add an image or a file.
+    var takesFiles: Bool { chat != nil && !threaded && editing == nil }
+
+    /// The files in the box. An edit borrows the box, so it shows none.
+    var files: [Attachment] { takesFiles ? chat.flatMap { attached[$0] } ?? [] : [] }
+
+    func attach(_ urls: [URL]) {
+        guard takesFiles, let chat else { return }
+        attached[chat, default: []] += urls.map {
+            Attachment(id: UUID().uuidString, name: $0.lastPathComponent, kind: $0.pathExtension, source: $0.path)
+        }
+    }
+
+    func detach(_ id: Attachment.ID) {
+        guard let chat else { return }
+        attached[chat]?.removeAll { $0.id == id }
+    }
+
     /// Puts the message on screen, then sends it. The window never waits on the
     /// network to show what you typed.
     func send(_ typed: RichText) async {
         let html = typed.html
-        guard !html.isEmpty, let chat else { return }
-        let entry = Pending(chat: chat, text: typed.plain, html: html, at: Date(), replyTo: replying?.id)
+        let files = files
+        guard !html.isEmpty || !files.isEmpty, let chat else { return }
+        let pictures = typed.pictures
+        pictures.forEach(Pictures.shared.hold)
+        var entry = Pending(chat: chat, text: typed.plain, html: html, at: Date(), pictures: pictures)
+        // The CLI takes no file in a reply, so the files follow it.
+        var after: Pending?
+        if let replying, !html.isEmpty {
+            entry.replyTo = replying.id
+            if !files.isEmpty { after = Pending(chat: chat, text: "", at: Date(), files: files) }
+        } else {
+            entry.files = files
+        }
+        let others = Set(messages.map(\.id))
+        entry.others = others
+        after?.others = others
         replying = nil
+        if !files.isEmpty { attached[chat] = nil }
         outbox.append(entry)
+        if let after { outbox.append(after) }
         onSend?(chat)
-        await deliver(entry.id)
+        await inTurn(chat) {
+            await self.deliver(entry.id)
+            guard let after else { return }
+            // Without the reply, nobody would know what the files are for.
+            if let why = self.outbox.first(where: { $0.id == entry.id })?.failure {
+                guard let at = self.outbox.firstIndex(where: { $0.id == after.id }) else { return }
+                self.outbox[at].failure = why
+                return
+            }
+            await self.deliver(after.id)
+        }
+        await refetch(chat)
+    }
+
+    /// What the next send of each chat waits on. It ends with the send before
+    /// it, or once that one has had its time: the CLI never gives up by itself.
+    private var turns: [Chat.ID: Task<Void, Never>] = [:]
+    /// How long a send may hold back the next one.
+    var patience: Duration = .seconds(120)
+
+    /// One send at a time in a chat, or a short text overtakes the image sent
+    /// just before it. One that fails does not hold back the rest.
+    private func inTurn(_ chat: Chat.ID, _ send: () async -> Void) async {
+        let last = turns[chat]
+        let patience = patience
+        let turn = Task {
+            await last?.value
+            try? await Task.sleep(for: patience)
+        }
+        turns[chat] = turn
+        await last?.value
+        await send()
+        turn.cancel()
+        if turns[chat] == turn { turns[chat] = nil }
+    }
+
+    /// The echo can be slower than the send call, and only the fetched copy
+    /// carries the HTML Teams stored. Nothing to refetch if you have moved on:
+    /// opening that chat again reloads it anyway.
+    private func refetch(_ chat: Chat.ID) async {
+        guard chat == self.chat else { return }
+        await reload()
     }
 
     /// Sends a message that failed the first time, from the copy still on screen.
     func retry(_ id: Pending.ID) async {
         guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
         outbox[at].failure = nil
-        await deliver(id)
+        let chat = outbox[at].chat
+        await inTurn(chat) { await self.deliver(id) }
+        await refetch(chat)
     }
 
     /// Throws away a message that failed. Only ever called from the button next
@@ -1188,35 +1295,44 @@ final class Conversation: ObservableObject {
     private func deliver(_ id: Pending.ID) async {
         guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
         let chat = outbox[at].chat
-        let body = outbox[at].html
+        let body = OutgoingPicture.numbered(outbox[at].html, outbox[at].pictures)
         let answering = outbox[at].replyTo
+        let pictures = outbox[at].pictures.map(\.data)
+        let attachments = outbox[at].files.flatMap { ["--attachment", $0.source] }
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "squads-mac-outgoing").appending(path: id.uuidString)
+        defer { if !pictures.isEmpty { try? FileManager.default.removeItem(at: folder) } }
         do {
+            let files = pictures.isEmpty ? [] : try await Task.detached {
+                try OutgoingPicture.write(pictures, in: folder)
+            }.value
+            let images = files.flatMap { ["--image", $0] }
             // `--html` because the CLI's own escaping puts every line in one
             // paragraph, where the line breaks render as spaces.
             if let answering {
                 // `reply` takes no stdin, so the body goes as an argument.
                 _ = try await CLI.run(
-                    ["chats", "reply", chat, "--message-id", answering, "--html", body]
+                    ["chats", "reply", chat, "--message-id", answering, "--html", body] + images
                 )
             } else {
-                _ = try await CLI.run(["chats", "send", chat, "--stdin", "--html"], input: body)
+                _ = try await CLI.run(
+                    ["chats", "send", chat, "--stdin", "--html"] + images + attachments, input: body
+                )
             }
         } catch {
             guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
             outbox[at].failure = error.localizedDescription
-            return
         }
-        // The echo can be slower than the send call, and only the fetched copy
-        // carries the HTML Teams stored. Nothing to refetch if you have moved
-        // on: opening that chat again reloads it anyway.
-        guard chat == self.chat else { return }
-        await reload()
     }
 
     /// Drops the local copy of a message once the real one is on screen.
     private func settle() {
-        let done = Self.settled(pending, by: messages)
-        outbox.removeAll { done.contains($0.id) }
+        let done = Self.matches(pending, in: messages)
+        guard !done.isEmpty else { return }
+        outbox.removeAll { done[$0.id] != nil }
+        for at in outbox.indices where outbox[at].chat == chat {
+            outbox[at].others.formUnion(done.values)
+        }
     }
 
     /// Which local copies the messages on screen have replaced.
@@ -1224,23 +1340,49 @@ final class Conversation: ObservableObject {
     /// Matched on their text: `chats send` prints a success line, not the id it
     /// was given, so there is no id to match on until the CLI hands one back.
     nonisolated static func settled(_ outbox: [Pending], by messages: [Message]) -> Set<Pending.ID> {
+        Set(matches(outbox, in: messages).keys)
+    }
+
+    /// Each of those copies, with the message that replaced it.
+    private nonisolated static func matches(
+        _ outbox: [Pending], in messages: [Message]
+    ) -> [Pending.ID: Message.ID] {
         // One real message retires one local copy, so sending the same words
         // twice does not make the second copy disappear with the first.
         var taken: Set<Message.ID> = []
-        var done: Set<Pending.ID> = []
+        var done: [Pending.ID: Message.ID] = [:]
         for entry in outbox where entry.failure == nil {
             guard let match = messages.first(where: { message in
                 message.mine
                     && !taken.contains(message.id)
+                    && !entry.others.contains(message.id)
                     && message.at >= entry.at.addingTimeInterval(-Self.slack)
                     // Its own words only: a reply's HTML opens with the
                     // message it answers, and the copy on screen never held it.
                     && Self.words(Self.ownWords(message.blocks)) == Self.words(Self.ownWords(entry.blocks))
+                    // Images or files alone have no words to tell them by.
+                    && (entry.files.isEmpty || message.files.count == entry.files.count)
+                    && Self.shows(message, entry.pictures.count)
             }) else { continue }
             taken.insert(match.id)
-            done.insert(entry.id)
+            done[entry.id] = match.id
         }
         return done
+    }
+
+    /// Whether a message shows this many images of its own, quoted ones aside.
+    private nonisolated static func shows(_ message: Message, _ count: Int) -> Bool {
+        guard count > 0 else { return true }
+        func own(_ blocks: [HTMLBlock]) -> Int {
+            blocks.reduce(0) { sum, block in
+                switch block.kind {
+                case .image: sum + 1
+                case .card(let inner): sum + own(inner)
+                default: sum
+                }
+            }
+        }
+        return own(message.blocks) == count
     }
 
     /// How far the clock on a sent message may differ from ours.

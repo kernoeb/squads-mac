@@ -35,6 +35,16 @@ if [ -x "$CLI" ]; then
         echo "error: $CLI has no 'users presence --set' — point SQUADS_CLI_BIN at a current build" >&2
         exit 1
     fi
+    # Without this, a reply with an image in it is refused.
+    if ! "$CLI" chats reply --help 2>&1 | grep -q -- "--image"; then
+        echo "error: $CLI has no 'chats reply --image' — point SQUADS_CLI_BIN at a current build" >&2
+        exit 1
+    fi
+    # Without this, an image taken out of a sent message comes back.
+    if ! "$CLI" chats edit --help 2>&1 | grep -q -- "--remove-images"; then
+        echo "error: $CLI has no 'chats edit --remove-images' — point SQUADS_CLI_BIN at a current build" >&2
+        exit 1
+    fi
     # Things no flag shows: the sign-in screen drives `auth login --format
     # json`, the chat list follows the `unread` event, the read receipt needs
     # `chats receipts` and `read_upto`, `chats reply` answered 404 before 0.7.1,

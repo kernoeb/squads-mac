@@ -19,7 +19,6 @@ The CLI already does these. Only the window is missing.
 | Feature | Command | Note |
 |---|---|---|
 | Channel actions | `teams post`, `teams reply`, `teams react` | Channels are read-only: no posting, replying or reacting |
-| Send attachments | `chats send --attachments` | Files can be downloaded but not sent |
 | Start a chat | `chats create`, `chats send --to` | You can only talk in chats that already exist |
 | Search | `search`, `chats list --search` | squads-app has a search screen |
 | Mentions | `chats mentions`, `feed --mentions-only` | A mention raises a banner as it lands. There is nowhere to see the ones you missed |
@@ -28,6 +27,8 @@ The CLI already does these. Only the window is missing.
 
 ## Needs the CLI first
 
+- **Files in a reply.** `chats reply` takes images but no file, so the window
+  sends the files in a second message.
 - **Sending typing indicators.** Neither project can send a `Control/Typing`
   message, so nobody sees you composing. Both parse it on the way in.
 - **Some images inside an email.** A mail body points at its inline images by

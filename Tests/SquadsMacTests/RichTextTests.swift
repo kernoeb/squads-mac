@@ -58,12 +58,13 @@ struct RichTextTests {
             + "<blockquote><p>quoted</p></blockquote><pre><code>if a {<br>    go()<br><br>}</code></pre>")
     }
 
-    @Test("the quote and the pictures are left to the CLI")
+    @Test("the quote is left to the CLI, and a picture keeps its place")
     func leavesOutWhatIsKept() {
         let quote = #"<blockquote itemscope itemtype="http://schema.skype.com/Reply" itemid="1">"#
             + #"<strong itemprop="mri">Ada</strong><p itemprop="preview">see you</p></blockquote>"#
         #expect(again(quote + "\r\n<p>yes</p>") == "<p>yes</p>")
-        #expect(again(#"<p>look</p><p><img src="https://x.test/a.png"></p>"#) == "<p>look</p>")
+        let picture = #"<p>look</p><p><img src="https://x.test/a.png"></p><p>here</p>"#
+        #expect(again(picture) == picture)
     }
 
     @Test("a mention gets its @ back, or the edit would remove it")

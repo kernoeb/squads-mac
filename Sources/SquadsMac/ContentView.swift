@@ -460,6 +460,13 @@ private struct ConversationView: View {
                         .overlay(alignment: .bottom) { typingLine }
                 }
             }
+            // The box takes its own drops. This is the rest of the pane.
+            .dropDestination(for: URL.self) { urls, _ in
+                let files = urls.filter { $0.isFileURL && !$0.hasDirectoryPath }
+                guard model.takesFiles, !files.isEmpty else { return false }
+                model.dropped.send(files)
+                return true
+            }
             .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
                 model.expireTyping()
             }
@@ -1574,10 +1581,11 @@ private struct EmailCard: View {
 }
 
 /// A document shared in a message. Clicking fetches it and shows it in Finder.
-private struct AttachmentView: View {
+struct AttachmentView: View {
     let file: Attachment
     let download: Conversation.Download?
     let theme: Theme
+    var help = "Download and show in Finder"
     let reveal: () -> Void
 
     @State private var hovered = false
@@ -1624,7 +1632,7 @@ private struct AttachmentView: View {
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
             .onTapGesture(perform: reveal)
-            .help("Download and show in Finder")
+            .help(help)
 
             if case .failed(let why) = download {
                 Text(why)
@@ -1720,6 +1728,11 @@ private struct PendingView: View {
                 VStack(alignment: .leading, spacing: BlockMetrics.gap) {
                     ForEach(entry.blocks) { block in
                         BlockView(block: block, theme: theme, album: album)
+                    }
+                    ForEach(entry.files) { file in
+                        AttachmentView(file: file, download: nil, theme: theme, help: "Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: file.source)])
+                        }
                     }
                 }
                 .opacity(entry.failure == nil ? 0.55 : 1)

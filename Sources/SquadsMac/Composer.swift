@@ -13,7 +13,9 @@ struct Composer: View {
     @StateObject private var field = Field()
     @AppStorage("composerFormatting") private var formatting = true
 
-    private var ready: Bool { !text.isEmpty }
+    @State private var choosing = false
+
+    private var ready: Bool { !text.isEmpty || !model.files.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -30,6 +32,7 @@ struct Composer: View {
             }
             if formatting { FormatBar(field: field, state: field.state, theme: theme) }
             box
+            if !model.files.isEmpty { files }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -52,10 +55,12 @@ struct Composer: View {
         .onChange(of: Holding(chat: model.chat, edit: model.editing?.id)) { was, now in
             if was.edit == nil, let chat = was.chat { model.drafts[chat] = text }
             text = held
+            field.view?.moveOn()
             // Once the new text is in the view, so the caret lands after it.
             Task { @MainActor in field.focus() }
         }
         .onAppear { text = held }
+        .onReceive(model.dropped, perform: add)
         .onDisappear {
             if model.editing != nil {
                 model.holdEdit(text)
@@ -133,6 +138,21 @@ struct Composer: View {
         .frame(height: 30)
     }
 
+    /// The files that go along, under the words as in a sent message.
+    private var files: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(model.files) { file in
+                HStack(spacing: 4) {
+                    AttachmentView(file: file, download: nil, theme: theme, help: "Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: file.source)])
+                    }
+                    cross("Remove file") { model.detach(file.id) }
+                }
+            }
+        }
+        .padding(.leading, MessageField.inset.width)
+    }
+
     private var box: some View {
         HStack(alignment: .bottom, spacing: 10) {
             ZStack(alignment: .topLeading) {
@@ -148,16 +168,34 @@ struct Composer: View {
                 }
                 MessageField(
                     text: $text, height: $height, field: field, theme: theme,
-                    send: send, escape: model.cancel, editLast: model.editLast
+                    send: send, escape: model.cancel, editLast: model.editLast,
+                    takesFiles: model.takesFiles, attach: model.attach
                 )
                     .frame(height: min(max(height, MessageField.line), 240))
                     .modifier(LinkPopover(field: field, state: field.state, active: !formatting, atWords: true))
             }
 
+            if model.takesFiles {
+                Button { choosing = true } label: {
+                    Image(systemName: "paperclip")
+                        .font(.system(size: 13))
+                        .frame(width: 20, height: MessageField.line)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(theme.dim)
+                .help("Attach files")
+                .fileImporter(
+                    isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true
+                ) { picked in
+                    if case .success(let urls) = picked { add(urls) }
+                }
+            }
+
             Button { formatting.toggle() } label: {
                 Image(systemName: "textformat")
                     .font(.system(size: 13))
-                    .frame(width: 20, height: 19)
+                    .frame(width: 20, height: MessageField.line)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -167,6 +205,8 @@ struct Composer: View {
             Button(action: send) {
                 Image(systemName: model.editing == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill")
                     .font(.system(size: 19))
+                    // As tall as a line, so it centres on the last one typed.
+                    .frame(height: MessageField.line)
             }
             .buttonStyle(.plain)
             .foregroundStyle(ready ? theme.accent : theme.dim.opacity(0.45))
@@ -175,9 +215,16 @@ struct Composer: View {
         }
     }
 
+    private func add(_ files: [URL]) {
+        // The file panel offers packages, an app say, which are folders.
+        let whole = files.filter { !$0.hasDirectoryPath }
+        if whole.count < files.count { NSSound.beep() }
+        Task { await field.view?.add(whole.map(OutgoingPicture.Source.file)) }
+    }
+
     private func send() {
         let typed = text
-        guard !typed.isEmpty else { return }
+        guard ready else { return }
         // Saving gives the draft back, so the box is not emptied here.
         guard model.editing == nil else {
             Task { await model.saveEdit(typed) }
@@ -304,6 +351,8 @@ private struct MessageField: NSViewRepresentable {
     let escape: () -> Void
     /// The up arrow in an empty box. False leaves the key to the text view.
     let editLast: () -> Bool
+    let takesFiles: Bool
+    let attach: ([URL]) -> Void
 
     /// Where the first glyph sits. The placeholder is laid out on the same
     /// numbers, so the two line up.
@@ -347,6 +396,8 @@ private struct MessageField: NSViewRepresentable {
         guard let view = scroll.documentView as? RichTextView else { return }
         field.view = view
         view.submit = send
+        view.takesFiles = takesFiles
+        view.attach = attach
         view.restyle(theme)
         // Only what came from outside: the view already holds what was typed.
         if text != coordinator.shown {

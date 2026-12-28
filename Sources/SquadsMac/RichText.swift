@@ -51,6 +51,8 @@ extension NSAttributedString.Key {
     /// HTML the box cannot edit, a table say, on the one character that stands
     /// for it. It is sent back as it came.
     static let richRaw = NSAttributedString.Key("squads.raw")
+    /// The image that character stands for, on its way out.
+    static let richPicture = NSAttributedString.Key("squads.picture")
     /// What that character is drawn as.
     static let richLabel = NSAttributedString.Key("squads.label")
 }
@@ -76,8 +78,8 @@ struct RichText: Equatable {
         )
     }
 
-    /// The message as it can be edited. The reply quote and the pictures are
-    /// left out, because `chats edit` keeps them by itself.
+    /// The message as it can be edited. The reply quote is left out, because
+    /// `chats edit` keeps it by itself.
     init(html: String) {
         var reader = RichReader(html)
         string = reader.read()
@@ -89,11 +91,46 @@ struct RichText: Equatable {
         plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var hasMoreThanPictures: Bool {
+        let rest = NSMutableAttributedString(attributedString: string)
+        var pictures: [NSRange] = []
+        rest.enumerateAttribute(.richRaw, in: NSRange(location: 0, length: rest.length)) { value, run, _ in
+            if let raw = value as? String, Self.isPicture(raw) { pictures.append(run) }
+        }
+        for run in pictures.reversed() { rest.deleteCharacters(in: run) }
+        return !RichText(rest).isEmpty
+    }
+
+    /// The images in it, first to last.
+    var pictures: [OutgoingPicture] {
+        var found: [OutgoingPicture] = []
+        string.enumerateAttribute(.richPicture, in: NSRange(location: 0, length: string.length)) { value, _, _ in
+            if let picture = value as? OutgoingPicture { found.append(picture) }
+        }
+        return found
+    }
+
+    /// The images of a message already sent, as Teams stores them.
+    var sentPictures: [String] {
+        var found: [String] = []
+        string.enumerateAttribute(.richRaw, in: NSRange(location: 0, length: string.length)) { value, _, _ in
+            if let raw = value as? String, Self.isPicture(raw), !Self.isOutgoing(raw) { found.append(raw) }
+        }
+        return found
+    }
+
+    /// An emoji is an `<img>` too, but it belongs to the words.
+    static func isPicture(_ raw: String) -> Bool {
+        raw.lowercased().hasPrefix("<img") && !raw.contains("schema.skype.com/Emoji")
+    }
+
+    static func isOutgoing(_ raw: String) -> Bool { raw.hasPrefix("<img src=\"cid:") }
+
     /// Whether `chats edit` can rewrite a message: it needs words of its own,
     /// and the CLI refuses a clip because the edit would remove it.
     static func editable(_ html: String) -> Bool {
         html.range(of: "<(video|audio)\\b", options: [.regularExpression, .caseInsensitive]) == nil
-            && !RichText(html: html).isEmpty
+            && RichText(html: html).hasMoreThanPictures
     }
 }
 
@@ -207,13 +244,19 @@ extension RichText {
         return out + close + list(items.dropFirst(run.count))
     }
 
-    /// The HTML of a line that is a table or a rule and nothing else.
+    /// The HTML of a line that is a table, a rule or an image and nothing else.
     private func raw(_ line: Line) -> String? {
         guard line.range.length == 1,
               let raw = string.attribute(.richRaw, at: line.range.location, effectiveRange: nil) as? String,
-              !raw.hasPrefix("<img")
+              let raw = Self.alone(raw)
         else { return nil }
         return raw
+    }
+
+    /// An emoji by itself is still words. An image is a paragraph of its own.
+    private static func alone(_ raw: String) -> String? {
+        if isPicture(raw) { return "<p>\(raw)</p>" }
+        return raw.hasPrefix("<img") ? nil : raw
     }
 
     private func words(_ line: Line) -> String {
@@ -380,6 +423,8 @@ private struct RichReader {
             flush()
         case "script", "style", "head":
             if !tag.closing { _ = element(tag.name) }
+        case "img" where RichText.isPicture(raw):
+            object(raw, "Image")
         case "img":
             guard tag["itemtype"]?.contains("Emoji") == true, let alt = tag["alt"], !alt.isEmpty else { return }
             // A custom emoji is a picture with a name, not a character.

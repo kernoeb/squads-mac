@@ -23,7 +23,7 @@
 
 ## Features
 
-- **Chats**: read, send, edit, reply and react, with bold, lists, links and code; new messages arrive live, with banners and a dock badge
+- **Chats**: read, send, edit, reply and react, with images, files, bold, lists, links and code; new messages arrive live, with banners and a dock badge
 - **Channels**: read the channels of every team you belong to
 - **Calendar**: your week, with a banner 5 minutes before a meeting
 - **Mail**: your Outlook inbox, split into Focused and Other, with remote images blocked until you ask

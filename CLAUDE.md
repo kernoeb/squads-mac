@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 swift build                      # debug
-swift test                       # 350 tests, swift-testing (not XCTest)
+swift test                       # 380 tests, swift-testing (not XCTest)
 swift test --filter <name>       # one test or one suite, by name
 ./build.sh                       # release, packages SquadsMac.app, draws the icon
 ```
@@ -14,7 +14,8 @@ swift test --filter <name>       # one test or one suite, by name
 `build.sh` embeds the CLI in the bundle, so the app cannot fall back to an
 older one at runtime. It takes `$SQUADS_CLI_BIN`, or `~/.local/bin/squads-cli`,
 and refuses to package a build without the `watch --events`,
-`--include-self` and `--report-activity` flags the app depends on, or one
+`--include-self` and `--report-activity` flags the app depends on, without
+`chats reply --image` or `chats edit --remove-images`, or one
 older than squads-cli 0.8.0, which added `chats edit`. 0.7.15 is where
 `chats download-file` redeems a share link you have never opened. 0.7.14 is where the watch stream stopped dropping pictures
 and files sent with no text, and gained `files` and `deleted`. 0.7.13 is where
@@ -132,11 +133,24 @@ blockquote naming the message answered. The CLI builds that; the window only
 picks the target and hands it over.
 
 **An edit replaces the whole text, so the box has to hold all of it.** The CLI
-keeps the reply quote, the pictures and the files, and nothing else. `RichText`
-reads the rest into the box and writes it back; what the box cannot edit, a
-table say, is one character carrying its own HTML. A mention is stored without
-its `@`, which is put back, because the CLI only keeps a mention it finds as
-`@Name`. A tag `RichReader` does not know is lost on the first edit.
+keeps the reply quote and the files. It keeps the pictures too, but beside the
+text, so the box holds each one where it stands, and `--remove-images` says one
+was taken out. `RichText` reads the rest into the box and writes it back; what
+the box cannot edit, a table say, is one character carrying its own HTML. A
+mention is stored without its `@`, which is put back, because the CLI only keeps
+a mention it finds as `@Name`. A tag `RichReader` does not know is lost on the
+first edit.
+
+**An image is one character of the text, and a file is not in it.** The image is
+a U+FFFC carrying a `richPicture`, on a line of its own, and its HTML is `<img
+src="cid:…">`: `OutgoingPicture.numbered` turns that into the `cid:1` the CLI
+swaps for the uploaded one. Other files, a PSD, a TIFF or a GIF over the limit
+among them, wait in `Conversation.attached` and go with `--attachment`; `chats
+reply` takes none, so they follow a reply in a message of their own. An image or
+a file alone has no words to match its copy on screen by, so `settled` counts
+them. `OutgoingPicture.pack` leaves the bytes alone when it can: Graph takes 4
+MB a picture, and a photo loses its location on the way out. The box reads no
+image type itself, so `RichTextView` answers ⌘V and Edit > Paste for them.
 
 **The message box says what text is, not how it looks.** Every character carries
 a `RichFormat` and a `RichBlock`, and `RichStyle` works out the fonts from them.

@@ -92,12 +92,23 @@ struct Picture: Hashable {
     /// Set on an image shared as a file. Its bytes sit on SharePoint, which
     /// only `chats download-file` reaches, and that command needs the chat.
     private(set) var chat: String?
+    /// Set on one of yours that has not come back yet. It is never fetched.
+    private(set) var outgoing: OutgoingPicture.ID?
 
     /// Teams serves inline images from its own hosts, and the fetch carries the
     /// account's token. A message can name any host it likes, so only these.
     private static let hosts = ["skype.com", "teams.microsoft.com"]
 
     init?(src: String, alt: String, width: Double?, height: Double?) {
+        if src.hasPrefix("cid:"), let id = UUID(uuidString: String(src.dropFirst(4))),
+           let url = URL(string: src) {
+            self.url = url
+            self.alt = alt
+            self.width = width
+            self.height = height
+            outgoing = id
+            return
+        }
         guard let url = URL(string: src), url.scheme == "https", let host = url.host() else {
             return nil
         }
@@ -138,6 +149,7 @@ struct Picture: Hashable {
     /// The file the bytes are cached under: the object and the view it asks
     /// for, which is everything that decides them.
     var key: String {
+        if let outgoing { return "outgoing-\(outgoing.uuidString)" }
         let tail = url.pathComponents.filter { $0 != "/" }.suffix(3).joined(separator: "-")
         return (chat == nil ? "" : "file-") + String(tail.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
     }

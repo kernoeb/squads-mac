@@ -183,6 +183,195 @@ struct CLIRunTests {
         #expect((try? String(contentsOf: said, encoding: .utf8)) == "<p>new words</p>")
     }
 
+    /// The files are gone once the CLI has read them, so the stand-in looks.
+    private func sendRecorder(_ said: URL) throws -> String {
+        try standIn("""
+        #!/bin/sh
+        case "$2" in send|reply) ;; *) echo '[]'; exit 0 ;; esac
+        { for a in "$@"; do [ -f "$a" ] && echo "file $(basename "$a")" || echo "$a"; done
+          if [ "$2" = send ]; then cat; fi; } > "\(said.path)"
+        """)
+    }
+
+    /// What the box holds after these words and an image under them.
+    @MainActor
+    private func words(_ plain: String, images: Int = 1) async -> RichText {
+        let view = RichTextView(state: RichState())
+        view.takesFiles = true
+        view.load(RichText(plain: plain))
+        await view.add(Array(repeating: .bytes(Drawing.png(20, 10)), count: images))
+        return view.content
+    }
+
+    @Test("images are numbered where they stand, and files go along")
+    @MainActor
+    func sendsPicturesAndFiles() async throws {
+        let said = URL.temporaryDirectory.appending(path: "send-\(UUID().uuidString)")
+        pointAt(try sendRecorder(said))
+        let model = await conversation("1893537901424")
+        model.attach([URL(filePath: "/nowhere/plan.pdf")])
+        #expect(model.files.map(\.name) == ["plan.pdf"])
+        await model.send(words("look", images: 2))
+        #expect(model.files.isEmpty)
+        #expect(model.pending.map(\.failure) == [nil])
+        #expect(HTMLBlock.pictures(in: model.pending[0].blocks).count == 2)
+        #expect(try String(contentsOf: said, encoding: .utf8) == """
+        chats\nsend\n19:kettle@thread.v2\n--stdin\n--html\n--image\nfile 1.png\n--image\nfile 2.png
+        --attachment\n/nowhere/plan.pdf
+        <p>look</p><p><img src="cid:1" width="20" height="10"></p><p><img src="cid:2" width="20" height="10"></p>
+        """)
+    }
+
+    @Test("a reply can be an image and nothing else")
+    @MainActor
+    func repliesWithAPicture() async throws {
+        let said = URL.temporaryDirectory.appending(path: "reply-\(UUID().uuidString)")
+        pointAt(try sendRecorder(said))
+        let model = await conversation("1893537901424")
+        model.reply(to: "1893537901424")
+        await model.send(words(""))
+        #expect(model.pending.map(\.failure) == [nil])
+        #expect(try String(contentsOf: said, encoding: .utf8) == """
+        chats\nreply\n19:kettle@thread.v2\n--message-id\n1893537901424\n--html
+        <p><img src="cid:1" width="20" height="10"></p>\n--image\nfile 1.png\n
+        """)
+    }
+
+    @Test("the files of a reply follow it in a message of their own")
+    @MainActor
+    func repliesWithAFile() async throws {
+        let said = URL.temporaryDirectory.appending(path: "reply-\(UUID().uuidString)")
+        pointAt(try standIn("""
+        #!/bin/sh
+        case "$2" in send|reply) echo "$2 $*" >> "\(said.path)" ;; *) echo '[]' ;; esac
+        """))
+        let model = await conversation("1893537901424")
+        model.reply(to: "1893537901424")
+        model.attach([URL(filePath: "/nowhere/plan.pdf")])
+        await model.send(RichText(plain: "here"))
+        #expect(try String(contentsOf: said, encoding: .utf8) == """
+        reply chats reply 19:kettle@thread.v2 --message-id 1893537901424 --html <p>here</p>
+        send chats send 19:kettle@thread.v2 --stdin --html --attachment /nowhere/plan.pdf\n
+        """)
+    }
+
+    @Test("the files of a refused reply wait with it")
+    @MainActor
+    func holdsFilesOfARefusedReply() async throws {
+        let said = URL.temporaryDirectory.appending(path: "send-\(UUID().uuidString)")
+        pointAt(try standIn("""
+        #!/bin/sh
+        case "$2" in
+          reply) echo 'No network' 1>&2; exit 1 ;;
+          send) echo sent > "\(said.path)" ;;
+          *) echo '[]' ;;
+        esac
+        """))
+        let model = await conversation("1893537901424")
+        model.reply(to: "1893537901424")
+        model.attach([URL(filePath: "/nowhere/plan.pdf")])
+        await model.send(RichText(plain: "here"))
+        #expect(model.pending.map(\.failure) == ["No network", "No network"])
+        #expect(!FileManager.default.fileExists(atPath: said.path))
+    }
+
+    @Test("a refused message keeps its images and files for another try")
+    @MainActor
+    func keepsPicturesAfterRefusal() async throws {
+        pointAt(try standIn("""
+        #!/bin/sh
+        [ "$2" = send ] || { echo '[]'; exit 0; }
+        cat > /dev/null; echo 'No network' 1>&2; exit 1
+        """))
+        let model = await conversation("1893537901424")
+        model.attach([URL(filePath: "/nowhere/plan.pdf")])
+        await model.send(words(""))
+        #expect(model.pending.map(\.failure) == ["No network"])
+        #expect(model.pending.first?.pictures.count == 1)
+        #expect(model.pending.first?.files.count == 1)
+    }
+
+    @Test("an edit takes no files, and gives back the ones that were waiting")
+    @MainActor
+    func editTakesNoFiles() async throws {
+        pointAt(try standIn("#!/bin/sh\necho '[]'\n"))
+        let model = await conversation("1893537901424")
+        model.attach([URL(filePath: "/nowhere/plan.pdf")])
+        #expect(model.editLast())
+        #expect(!model.takesFiles)
+        #expect(model.files.isEmpty)
+        model.cancel()
+        #expect(model.files.count == 1)
+    }
+
+    @Test("an edit says when an image was taken out, and only then")
+    @MainActor
+    func editRemovesAPicture() async throws {
+        let said = URL.temporaryDirectory.appending(path: "edit-\(UUID().uuidString)")
+        pointAt(try standIn("""
+        #!/bin/sh
+        [ "$2" = edit ] || { echo '[]'; exit 0; }
+        { echo "$@"; cat; } > "\(said.path)"
+        """))
+        let picture = #"<img src="https://eu-api.asm.skype.com/v1/objects/0-a/views/imgo">"#
+        for (html, flags) in [
+            ("<p>a</p><p>\(picture)</p><p>c</p>", ""), ("<p>c</p>", " --remove-images"),
+        ] {
+            let model = Conversation()
+            model.me = "me"
+            let old = "<p>a</p><p>\(picture)</p><p>b</p>"
+            model.cache["19:kettle@thread.v2"] = [Message(
+                id: "1893537901424", author: "Ada", authorMRI: "me", at: Date(),
+                blocks: HTMLText.render(old), mine: true, editable: old
+            )]
+            await model.open("19:kettle@thread.v2")
+            #expect(model.editLast())
+            await model.saveEdit(RichText(html: html))
+            #expect(try String(contentsOf: said, encoding: .utf8)
+                == "chats edit 19:kettle@thread.v2 1893537901424 --stdin --html\(flags)\n\(html)")
+        }
+    }
+
+    @Test("a text waits for the slow message before it, even one that fails", arguments: [0, 1])
+    @MainActor
+    func sendsInOrder(_ status: Int) async throws {
+        let said = URL.temporaryDirectory.appending(path: "order-\(UUID().uuidString)")
+        pointAt(try standIn("""
+        #!/bin/sh
+        [ "$2" = send ] || { echo '[]'; exit 0; }
+        body=$(cat)
+        case "$body" in *slow*) sleep 0.4; echo "$body" >> "\(said.path)"; exit \(status) ;; esac
+        echo "$body" >> "\(said.path)"
+        """))
+        let model = await conversation("1893537901424")
+        async let first: Void = model.send(RichText(plain: "slow"))
+        while model.pending.isEmpty { await Task.yield() }
+        async let second: Void = model.send(RichText(plain: "quick"))
+        _ = await (first, second)
+        #expect(try String(contentsOf: said, encoding: .utf8) == "<p>slow</p>\n<p>quick</p>\n")
+        #expect(model.pending.map { $0.failure != nil } == (status == 0 ? [false, false] : [true, false]))
+    }
+
+    @Test("a send that hangs does not hold the chat for ever")
+    @MainActor
+    func givesUpWaiting() async throws {
+        let said = URL.temporaryDirectory.appending(path: "hang-\(UUID().uuidString)")
+        pointAt(try standIn("""
+        #!/bin/sh
+        [ "$2" = send ] || { echo '[]'; exit 0; }
+        body=$(cat)
+        case "$body" in *stuck*) sleep 2 ;; esac
+        echo "$body" >> "\(said.path)"
+        """))
+        let model = await conversation("1893537901424")
+        model.patience = .milliseconds(100)
+        async let first: Void = model.send(RichText(plain: "stuck"))
+        while model.pending.isEmpty { await Task.yield() }
+        async let second: Void = model.send(RichText(plain: "quick"))
+        _ = await (first, second)
+        #expect(try String(contentsOf: said, encoding: .utf8) == "<p>quick</p>\n<p>stuck</p>\n")
+    }
+
     /// An executable script standing in for the CLI.
     private func standIn(_ body: String) throws -> String {
         let path = URL.temporaryDirectory.appending(path: "cli-\(UUID().uuidString).sh")
